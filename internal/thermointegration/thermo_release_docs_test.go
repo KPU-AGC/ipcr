@@ -3,18 +3,13 @@ package thermointegration
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestThermoReleaseDocsDeclareModelBoundaries(t *testing.T) {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
-	data, err := os.ReadFile(filepath.Join(repoRoot, "docs", "THERMO_MODELS.md"))
+	// Tests run in their package directory. Source paths are not usable with -trimpath.
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "THERMO_MODELS.md"))
 	if err != nil {
 		t.Fatalf("read thermo model docs: %v", err)
 	}

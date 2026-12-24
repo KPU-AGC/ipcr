@@ -65,6 +65,9 @@ type Score struct {
 	StructScale    float64
 	PanelPrimers   []PrimerRef
 
+	// structures is set by WithStructureCache.
+	structures map[structureKey]structureEntry
+
 	IUPACThermoPolicy        string
 	IUPACThermoMaxExpansions int
 
@@ -509,7 +512,7 @@ func appendUniqueString(dst []string, value string) []string {
 	return append(dst, value)
 }
 
-func appendUniqueStrings(dst []string, values []string) []string {
+func appendUniqueStrings(dst, values []string) []string {
 	for _, value := range values {
 		dst = appendUniqueString(dst, value)
 	}
@@ -1185,7 +1188,7 @@ func (v Score) bestPanelCrossDimer(fwdPrimer, revPrimer string, fwd, revEnd engi
 				continue
 			}
 			seen[key] = struct{}{}
-			res, ok, err := thermo.BestCrossDimerPartition(qSeq, partner.Seq, thermo.DefaultStructureOptions(cond))
+			res, ok, err := v.cachedStructure(thermo.StructureCrossDimer, qSeq, partner.Seq, cond)
 			if err != nil || !ok {
 				continue
 			}
@@ -1225,12 +1228,12 @@ func (v Score) visitNNStructureV1Strict(p engine.Product) (bool, engine.Product,
 
 	totalPenalty := 0.0
 	if v.StructHairpin {
-		if hp, ok, err := thermo.BestHairpinPartition(f, thermo.DefaultStructureOptions(cond)); err == nil && ok {
+		if hp, ok, err := v.cachedStructure(thermo.StructureHairpin, f, "", cond); err == nil && ok {
 			pen := structureCompetitionPenaltyC(hp, fwd, cond.AnnealC)
 			details.WorstHairpin = chooseWorseStructure(details.WorstHairpin, structureFromResultWithLabels(hp, pen, "fwd", "fwd"))
 			totalPenalty += pen
 		}
-		if hp, ok, err := thermo.BestHairpinPartition(r, thermo.DefaultStructureOptions(cond)); err == nil && ok {
+		if hp, ok, err := v.cachedStructure(thermo.StructureHairpin, r, "", cond); err == nil && ok {
 			pen := structureCompetitionPenaltyC(hp, revEnd, cond.AnnealC)
 			details.WorstHairpin = chooseWorseStructure(details.WorstHairpin, structureFromResultWithLabels(hp, pen, "rev", "rev"))
 			totalPenalty += pen
@@ -1238,17 +1241,17 @@ func (v Score) visitNNStructureV1Strict(p engine.Product) (bool, engine.Product,
 	}
 
 	if v.StructDimer {
-		if sd, ok, err := thermo.BestSelfDimerPartition(f, thermo.DefaultStructureOptions(cond)); err == nil && ok {
+		if sd, ok, err := v.cachedStructure(thermo.StructureSelfDimer, f, "", cond); err == nil && ok {
 			pen := structureCompetitionPenaltyC(sd, fwd, cond.AnnealC)
 			details.WorstSelfDimer = chooseWorseStructure(details.WorstSelfDimer, structureFromResultWithLabels(sd, pen, "fwd", "fwd"))
 			totalPenalty += pen
 		}
-		if sd, ok, err := thermo.BestSelfDimerPartition(r, thermo.DefaultStructureOptions(cond)); err == nil && ok {
+		if sd, ok, err := v.cachedStructure(thermo.StructureSelfDimer, r, "", cond); err == nil && ok {
 			pen := structureCompetitionPenaltyC(sd, revEnd, cond.AnnealC)
 			details.WorstSelfDimer = chooseWorseStructure(details.WorstSelfDimer, structureFromResultWithLabels(sd, pen, "rev", "rev"))
 			totalPenalty += pen
 		}
-		if xd, ok, err := thermo.BestCrossDimerPartition(f, r, thermo.DefaultStructureOptions(cond)); err == nil && ok {
+		if xd, ok, err := v.cachedStructure(thermo.StructureCrossDimer, f, r, cond); err == nil && ok {
 			pen := math.Max(structureCompetitionPenaltyC(xd, fwd, cond.AnnealC), structureCompetitionPenaltyC(xd, revEnd, cond.AnnealC))
 			details.CrossDimer = chooseWorseStructure(details.CrossDimer, structureFromResultWithLabels(xd, pen, "fwd", "rev"))
 			totalPenalty += pen

@@ -192,7 +192,7 @@ See [docs/THERMO_MODELS.md](./docs/THERMO_MODELS.md) for the model matrix and fa
 
   Optional per-pair `min_len`/`max_len` override global bounds.
 
-- **FASTA**: Positional paths/globs. Use `-` for **stdin**. gz is auto-detected. (Also accepts `--sequences FILE[.gz]` (repeatable), soon to be deprecated)
+- **FASTA**: Positional paths/globs. Use `-` for **stdin**. gzip is auto-detected, on stdin too. RNA references are read as DNA (`U` → `T`). (Also accepts `--sequences FILE[.gz]` (repeatable), soon to be deprecated)
 
 ---
 
@@ -212,7 +212,7 @@ See [docs/THERMO_MODELS.md](./docs/THERMO_MODELS.md) for the model matrix and fa
 ## Flags you’ll actually use
 
 - `--mismatches N` — max mismatches per primer (default 0)
-- `--terminal-window N` — no mismatches allowed in the last _N_ bases (3 nt by default in `realistic` mode)
+- `--terminal-window N` — no mismatches allowed in the last _N_ bases (default 3; 0 allows mismatches anywhere)
 - `--min-length / --max-length` — product length bounds
 - `--circular` — permit wrap-around amplicons
 - `--output text|json|jsonl|fasta` — choose format; `--sort` for stable order; `--products` to emit sequences in text/json

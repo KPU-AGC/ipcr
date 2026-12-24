@@ -46,7 +46,7 @@ func PrintExamples(out io.Writer) {
 		_, _ = fmt.Fprintln(out, "\nExample:")
 		_, _ = fmt.Fprintln(out, "  ipcr-nested \\")
 		_, _ = fmt.Fprintln(out, "    --outer-primers 27F-1492R.tsv \\")
-		_, _ = fmt.Fprintln(out, "    --inner-primers Fn_nested-primers \\")
+		_, _ = fmt.Fprintln(out, "    --inner-primers Fn_nested-primers.tsv \\")
 		_, _ = fmt.Fprintln(out, "    --output text \\")
 		_, _ = fmt.Fprintln(out, "    --mismatches 1 \\")
 		_, _ = fmt.Fprintln(out, "    --sort \\")

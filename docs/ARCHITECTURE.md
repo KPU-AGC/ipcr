@@ -7,19 +7,19 @@
 ## Layers (top → bottom)
 
 1. **cmd/** — tiny binaries (signal handling, exit code).
-2. **internal/app, internal/probeapp, internal/multiplexapp, internal/nestedapp** — parse CLI and call the shared harness.
+2. **internal/app, internal/probeapp, internal/multiplexapp, internal/nestedapp, internal/thermoapp** — parse CLI and call the shared harness.
 3. **internal/appcore** — one harness for all tools: chunking, engine, pipeline, visitor, writer.
 4. **internal/writers, internal/visitors** — extension points for output and filtering.
 5. **internal/pipeline** — FASTA chunking, dedupe, stream products.
-6. **internal/engine, internal/primer, internal/probe, internal/oligo** — domain logic.
-7. **internal/fasta** — IO for FASTA streams.
+6. **core/engine, core/primer, core/probe, core/oligo, core/thermo** — domain logic, in the separate `ipcr-core` module.
+7. **core/fasta** — IO for FASTA streams.
 8. **internal/output, internal/probeoutput, internal/nestedoutput, internal/pretty** — concrete formats & ASCII rendering.
 9. **internal/common, internal/runutil, internal/cli\*, internal/version** — leaf utilities.
 
 ## Allowed imports (arrows)
 
 - `cmd/*` → `internal/app*` only.
-- `internal/app*` → `appcore`, `cli*/probecli/nestedcli`, `visitors`, `writers`, `runutil`, `version`, `primer`.
+- `internal/app*` → `appcore`, `cli*/probecli/nestedcli/thermocli`, `visitors`, `writers`, `runutil`, `version`, `primer`.
 - `appcore` → `cmdutil`, `engine`, `pipeline`, `primer`, `visitors`, `writers`, `runutil`.
 - `writers` → `output/probeoutput/nestedoutput`, `pretty`, `engine`, `common`.
 - `pipeline` → `engine`, `fasta`, `primer`, `common`.
@@ -49,6 +49,8 @@ Keep these boundaries explicit:
 
 Detailed release-claim guidance is in [`docs/THERMO_MODELS.md`](./THERMO_MODELS.md). Release/smoke-test guidance is in [`docs/THERMO_RELEASE_CHECKLIST.md`](./THERMO_RELEASE_CHECKLIST.md).
 
-## Future split
+## Modules
 
-If you ever need external reuse: lift `engine`, `primer`, `probe`, `oligo`, `fasta` into a separate module (`ipcr-core`) and keep `app`, `appcore`, `writers`, `output`, `pretty` in this repo.
+The repository holds two Go modules: `ipcr` at the root and `ipcr-core` in `core/`.
+`./...` covers one module at a time, so run Go commands and the linter in both.
+The `make` targets `test`, `vet`, `lint` and `fmt` already do.

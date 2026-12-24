@@ -56,6 +56,7 @@ build-race:
 test:
 	$(maybe_echo_skip_race)
 	$(GO) test $(GOFLAGS) $(RACEFLAG) ./... -count=1
+	cd core && $(GO) test $(GOFLAGS) $(RACEFLAG) ./... -count=1
 
 test-race:
 	@if [ "$(RACE_SUPPORTED)" != "yes" ]; then \
@@ -64,6 +65,7 @@ test-race:
 	  exit 1; \
 	fi
 	$(GO) test $(GOFLAGS) -race ./... -count=1
+	cd core && $(GO) test $(GOFLAGS) -race ./... -count=1
 
 test-short:
 	$(maybe_echo_skip_race)
@@ -83,14 +85,17 @@ cover:
 fmt:
 	@echo "Formatting..."
 	@$(GO) fmt ./...
+	@cd core && $(GO) fmt ./...
 
 vet:
 	$(GO) vet ./...
+	cd core && $(GO) vet ./...
 
 lint:
 	@command -v golangci-lint >/dev/null 2>&1 || { \
-	  echo "golangci-lint not found; install from https://golangci-lint.run/"; exit 0; }
+	  echo "golangci-lint not found; install v2 from https://golangci-lint.run/"; exit 1; }
 	golangci-lint run
+	cd core && golangci-lint run -c .golangci.yml
 
 tidy:
 	$(GO) mod tidy

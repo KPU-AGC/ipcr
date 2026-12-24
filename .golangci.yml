@@ -18,7 +18,7 @@ linters:
   exclusions:
     generated: lax
     paths:
-      - core
+      - ^core/
       - third_party$
       - builtin$
       - examples$
@@ -31,7 +31,7 @@ formatters:
   exclusions:
     generated: lax
     paths:
-      - core
+      - ^core/
       - third_party$
       - builtin$
       - examples$

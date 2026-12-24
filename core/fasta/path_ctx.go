@@ -57,6 +57,14 @@ func checkBeforeHeader(index int, line []byte) error {
 	return nil
 }
 
+// recordID returns the name in a header, or a positional name if it has none.
+func recordID(header []byte, index int) string {
+	if id := parseHeaderID(header); id != "" {
+		return id
+	}
+	return fmt.Sprintf("record_%d", index+1)
+}
+
 func streamWholeRecords(ctx context.Context, r interface {
 	Read([]byte) (int, error)
 }, emit func(Record) error,
@@ -86,8 +94,8 @@ func streamWholeRecords(ctx context.Context, r interface {
 			if err := flush(); err != nil {
 				return err
 			}
-			id = parseHeaderID(header)
 			index++
+			id = recordID(header, index)
 			seq = seq[:0]
 			return nil
 		},
@@ -193,7 +201,7 @@ func streamRollingChunks(ctx context.Context, r interface {
 			if err := flush(); err != nil {
 				return err
 			}
-			reset(parseHeaderID(header))
+			reset(recordID(header, index+1))
 			return nil
 		},
 		appendSeq,

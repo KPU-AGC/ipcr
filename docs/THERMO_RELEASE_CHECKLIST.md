@@ -11,7 +11,6 @@ Run these from the repository root:
 ```bash
 go test ./... -count=1
 (cd core && go test ./... -count=1)
-go test -tags thermo ./... -count=1
 golangci-lint run
 make build
 preflight
@@ -27,7 +26,7 @@ when available and keep the command/output in release notes or test artifacts.
 
 | Scenario              | Example options                                               | Expected check                                                                                                                |
 | --------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Legacy compatibility  | default `ipcr-thermo` invocation                              | Existing historical rows still appear.                                                                                        |
+| Legacy compatibility  | `--thermo-model legacy-heuristic`                             | Existing historical rows still appear.                                                                                        |
 | NN duplex             | `--thermo-model nn-duplex-v1 --thermo-details`                | Output includes NN model, salt model, margins, mismatch metadata, and dangling-end fields when template flanks are available. |
 | NN structure          | `--thermo-model nn-structure-v1 --thermo-details`             | Output includes structure policy/model and dimer/hairpin fields.                                                              |
 | Score profiles        | `--score-profile binding`, `pcr`, `gel`                       | Product order changes only for documented profile reasons.                                                                    |

@@ -6,6 +6,7 @@ import (
 	"ipcr-core/thermo"
 	"ipcr/internal/thermomodel"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -662,5 +663,28 @@ func TestCappedIUPACExpansionKeepsTheMatchingVariant(t *testing.T) {
 	}
 	if !degenerate.Thermo.IUPACExpansionCapped || degenerate.Thermo.IUPACExpansionCount > 8 {
 		t.Fatalf("cap metadata: %+v", degenerate.Thermo)
+	}
+}
+
+func TestStructureCacheDoesNotChangeScores(t *testing.T) {
+	plain := Score{Model: thermomodel.NNStructureV1, StructHairpin: true, StructDimer: true, StructScale: 1, PanelPrimers: []PrimerRef{
+		{ID: "a", Seq: "GCGCGTTTTCGCGCAA"}, {ID: "b", Seq: "TTGCGCGAAAACGCGC"},
+	}}
+	cached := plain.WithStructureCache()
+	oligos := []string{"GCGCGTTTTCGCGC", "AGCTTGACCATGGTCCATCA", "TTGCGCGAAAACGCGC", "AGCTTRACCATGGTCCATCA"}
+	for round := 0; round < 2; round++ {
+		for _, f := range oligos {
+			for _, r := range oligos {
+				p := engine.Product{FwdPrimer: f, RevPrimer: r, Seq: strings.Repeat("ACGTTGCA", 10), Length: 80}
+				_, want, err1 := plain.Visit(p)
+				_, got, err2 := cached.Visit(p)
+				if err1 != nil || err2 != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s/%s: cached result differs (errors %v, %v)", f, r, err1, err2)
+				}
+			}
+		}
+	}
+	if len(cached.structures) == 0 {
+		t.Fatal("cache was not used")
 	}
 }

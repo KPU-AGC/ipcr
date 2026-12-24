@@ -1,50 +1,44 @@
-// core/fasta/open.go
 package fasta
 
 import (
+	"bufio"
+	"bytes"
 	"compress/gzip"
 	"io"
 	"os"
-	"strings"
 )
 
-// multiReadCloser closes multiple io.Closers when Close() is called.
-type multiReadCloser struct {
+type readCloser struct {
 	io.Reader
-	closers []io.Closer
+	close func() error
 }
 
-func (m *multiReadCloser) Close() error {
-	var err error
-	for _, c := range m.closers {
-		if cerr := c.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-	}
-	return err
-}
+func (r readCloser) Close() error { return r.close() }
 
-// openReader keeps existing gzip + "-" (stdin) behavior.
-// Used by both path_ctx.go and reader wrappers.
+// openReader opens a FASTA path, or stdin for "-". It recognizes gzip by content,
+// so compressed stdin and files without a .gz suffix work, and it skips a UTF-8
+// byte-order mark.
 func openReader(path string) (io.ReadCloser, error) {
-	if path == "-" {
-		return io.NopCloser(os.Stdin), nil
-	}
-	fh, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	// Detect gzip by magic number (1F 8B) or by .gz suffix.
-	var sig [2]byte
-	n, _ := fh.Read(sig[:])
-	_, _ = fh.Seek(0, io.SeekStart)
-	if (n == 2 && sig[0] == 0x1f && sig[1] == 0x8b) || strings.HasSuffix(path, ".gz") {
-		gr, err := gzip.NewReader(fh)
+	in := io.NopCloser(os.Stdin)
+	if path != "-" {
+		fh, err := os.Open(path)
 		if err != nil {
-			_ = fh.Close()
 			return nil, err
 		}
-		return &multiReadCloser{Reader: gr, closers: []io.Closer{gr, fh}}, nil
+		in = fh
 	}
-	return fh, nil
+	br := bufio.NewReader(in)
+	if sig, _ := br.Peek(2); bytes.Equal(sig, []byte{0x1f, 0x8b}) {
+		gz, err := gzip.NewReader(br)
+		if err != nil {
+			_ = in.Close()
+			return nil, err
+		}
+		br = bufio.NewReader(gz)
+	}
+	bom := []byte("\xef\xbb\xbf")
+	if start, _ := br.Peek(len(bom)); bytes.Equal(start, bom) {
+		_, _ = br.Discard(len(bom))
+	}
+	return readCloser{br, in.Close}, nil
 }

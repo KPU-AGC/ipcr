@@ -422,7 +422,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 		ProbeWeight:              opts.ProbeWeight,
 		// NEW: enable auto-denominator when requested
 		UseAutoDenom: strings.ToLower(opts.DenomMode) == "auto",
-	}
+	}.WithStructureCache()
 
 	// Core pipeline
 	termWin := opts.TerminalWindow

@@ -23,7 +23,7 @@ type ProductWriterFactory struct {
 	FastaIDs     string // --fasta-ids mode; "" means output.FastaIDsExperiment
 }
 
-func NewProductWriterFactory(format string, sort, header, pretty, products bool, includeScore bool, rankByScore bool) ProductWriterFactory {
+func NewProductWriterFactory(format string, sort, header, pretty, products, includeScore, rankByScore bool) ProductWriterFactory {
 	return ProductWriterFactory{
 		Format:       format,
 		Sort:         sort,

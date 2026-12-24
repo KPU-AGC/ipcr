@@ -17,20 +17,20 @@ make bench-engine
 Equivalent direct command:
 
 ```bash
-go test -run '^$' -bench 'Benchmark(CompilePanel|SimulateCompiled)' -benchmem ./core/engine
+(cd core && go test -run '^$' -bench 'Benchmark(CompilePanel|SimulateCompiled)' -benchmem ./engine)
 ```
 
 Useful subsets:
 
 ```bash
 # Panel compilation, and seed index construction.
-go test -run '^$' -bench 'BenchmarkCompilePanel' -benchmem ./core/engine
+(cd core && go test -run '^$' -bench 'BenchmarkCompilePanel' -benchmem ./engine)
 
 # Optimized scan paths only.
-go test -run '^$' -bench 'BenchmarkSimulateCompiled' -benchmem ./core/engine
+(cd core && go test -run '^$' -bench 'BenchmarkSimulateCompiled' -benchmem ./engine)
 
 # Old exhaustive mismatch oracle, intentionally slower and run on a small fixture.
-go test -run '^$' -bench 'BruteForce' -benchmem ./core/engine
+(cd core && go test -run '^$' -bench 'BruteForce' -benchmem ./engine)
 ```
 
 For approximate mismatch work, watch the scaling shape more than any single time.

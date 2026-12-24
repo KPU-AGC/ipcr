@@ -46,9 +46,10 @@ func PrintExamples(out io.Writer) {
 		_, _ = fmt.Fprintln(out, "\nExample:")
 		_, _ = fmt.Fprintln(out, "  ipcr-probe \\")
 		_, _ = fmt.Fprintln(out, "    -f TCTAATTTTTTCATCATCGCTAATGC \\")
-		_, _ = fmt.Fprintln(out, "    -r TCAGGCCTTTGCTACAATGAAC  \\")
-		_, _ = fmt.Fprintln(out, "    --circular \\ ")
-		_, _ = fmt.Fprintln(out, "    --output json \\ ")
+		_, _ = fmt.Fprintln(out, "    -r TCAGGCCTTTGCTACAATGAAC \\")
+		_, _ = fmt.Fprintln(out, "    --probe AACTGCATCATATCACATACT \\")
+		_, _ = fmt.Fprintln(out, "    --circular \\")
+		_, _ = fmt.Fprintln(out, "    --output json \\")
 		_, _ = fmt.Fprintln(out, "    Mycoplasmopsis-bovis.fna.gz")
 	})
 }

@@ -162,7 +162,6 @@ Before advertising a release as thermodynamically informed, verify:
 ```bash
 go test ./... -count=1
 (cd core && go test ./... -count=1)
-go test -tags thermo ./... -count=1
 golangci-lint run
 make build
 ```

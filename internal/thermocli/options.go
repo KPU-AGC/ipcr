@@ -98,11 +98,11 @@ func NewFlagSet(name string) *flag.FlagSet {
 		_, _ = fmt.Fprintf(out, "      --mg string            Mg2+, e.g., 3mM [%s]\n", "3mM")
 		_, _ = fmt.Fprintf(out, "      --dntp string          Total dNTP, e.g., 200uM [%s]\n", "0mM")
 		_, _ = fmt.Fprintf(out, "      --primer-conc string   Primer concentration, e.g., 250nM [%s]\n", "250nM")
-		_, _ = fmt.Fprintf(out, "      --salt-model string    Salt model: %s [%s]\n", thermo.KnownSaltModels(), thermo.SaltModelMonovalent)
+		_, _ = fmt.Fprintf(out, "      --salt-model string    Salt model: %s [%s]\n", thermo.KnownSaltModels(), thermo.DefaultSaltModel)
 		_, _ = fmt.Fprintln(out, "      --allow-indel          Allow a single 1-nt gap (bulge) per primer [false]")
 		_, _ = fmt.Fprintln(out, "      --single-stranded      Treat target as ssDNA (BS-PCR): tiny dangling-end bonus + target-hairpin penalty [false]")
 		_, _ = fmt.Fprintf(out, "      --thermo-model string  Scoring model: %s [%s]\n", thermomodel.KnownList(), thermomodel.Default())
-		_, _ = fmt.Fprintln(out, "      --iupac-thermo-policy string  Degenerate-primer NN policy: strict | worst | best | mean | enumerate [worst]")
+		_, _ = fmt.Fprintln(out, "      --iupac-thermo-policy string  Degenerate-primer NN policy: matched | worst | best | mean | enumerate | strict [matched]")
 		_, _ = fmt.Fprintln(out, "      --iupac-thermo-max-expansions int  Max concrete primer-pair expansions [256]")
 		_, _ = fmt.Fprintf(out, "      --denom string         ΔΔG→ΔTm denominator: fixed | auto [%s]\n", "fixed")
 
@@ -166,13 +166,13 @@ func ParseArgs(fs *flag.FlagSet, argv []string) (Options, error) {
 	fs.StringVar(&o.MgSpec, "mg", "3mM", "Mg2+ (e.g., 3mM)")
 	fs.StringVar(&o.DntpSpec, "dntp", "0mM", "total dNTP concentration (e.g., 200uM)")
 	fs.StringVar(&o.PrimerConcSpec, "primer-conc", "250nM", "primer concentration (e.g., 250nM)")
-	fs.StringVar(&o.SaltModel, "salt-model", thermo.SaltModelMonovalent.String(), "salt model: "+thermo.KnownSaltModels())
+	fs.StringVar(&o.SaltModel, "salt-model", thermo.DefaultSaltModel.String(), "salt model: "+thermo.KnownSaltModels())
 
 	fs.BoolVar(&o.AllowIndel, "allow-indel", false, "allow a single 1-nt gap (bulge) per primer")
 	fs.BoolVar(&o.SingleStranded, "single-stranded", false, "target is ssDNA (BS-PCR mode)")
 
 	fs.StringVar(&o.ThermoModel, "thermo-model", thermomodel.Default().String(), "scoring model: "+thermomodel.KnownList())
-	fs.StringVar(&o.IUPACThermoPolicy, "iupac-thermo-policy", thermo.IUPACThermoPolicyWorst, "degenerate-primer NN policy: strict | worst | best | mean | enumerate")
+	fs.StringVar(&o.IUPACThermoPolicy, "iupac-thermo-policy", thermo.IUPACThermoPolicyMatched, "degenerate-primer NN policy: matched | worst | best | mean | enumerate | strict")
 	fs.IntVar(&o.IUPACThermoMaxExpansions, "iupac-thermo-max-expansions", 256, "max concrete primer-pair expansions")
 	fs.StringVar(&o.DenomMode, "denom", "fixed", "ΔΔG→ΔTm denominator: fixed | auto")
 

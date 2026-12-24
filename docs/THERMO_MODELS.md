@@ -26,10 +26,11 @@ still require calibration or additional chemistry-specific parameters.
 
 ## Structure model labels
 
-| Label                   | Meaning                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `nn-contiguous-stem-v1` | Contiguous Watson-Crick stem model. Preserved as the simplest secondary-structure baseline.                                        |
-| `nn-stem-loop-v2`       | Bounded gapped-stem model with bulges, small internal loops, asymmetric-loop penalties, and structure dangling-end approximations. |
+| Label                       | Meaning                                                                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nn-contiguous-stem-v1`     | Contiguous Watson-Crick stem model. Preserved as the simplest secondary-structure baseline.                                                                    |
+| `nn-stem-loop-v2`           | Bounded gapped-stem model with bulges, small internal loops, asymmetric-loop penalties, and structure dangling-end approximations.                             |
+| `nn-structure-partition-v1` | Boltzmann-weighted ensemble of the `nn-stem-loop-v2` candidates. Used by `nn-structure-v1`. Its `dp_*` output fields are diagnostics and do not affect scores. |
 
 `nn-stem-loop-v2` is a bounded approximation. It does not replace a full dynamic
 programming secondary-structure engine with complete loop, bulge, dangling-end,
@@ -62,11 +63,11 @@ amplicon and conditions are used.
 
 ## Salt and concentration models
 
-| Salt model      | Meaning                                                                        |
-| --------------- | ------------------------------------------------------------------------------ |
-| `monovalent`    | Monovalent nearest-neighbor salt correction.                                   |
-| `owczarzy-lite` | Mg-to-effective-Na approximation for compatibility and continuity.             |
-| `owczarzy08`    | Mixed monovalent/divalent correction with dNTP-adjusted free Mg approximation. |
+| Salt model      | Meaning                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| `monovalent`    | Monovalent nearest-neighbor salt correction. Ignores Mg2+.                |
+| `owczarzy-lite` | Mg-to-effective-Na approximation for compatibility and continuity.        |
+| `owczarzy08`    | Default. Mixed monovalent/divalent correction with dNTP-adjusted free Mg. |
 
 When reporting results, keep the raw and effective ionic conditions visible:
 `na_m`, `mg_m`, `dntp_m`, `effective_na_m`, and `free_mg_m`.
@@ -75,13 +76,17 @@ When reporting results, keep the raw and effective ionic conditions visible:
 
 Thermodynamic scoring supports explicit IUPAC expansion policies:
 
-| Policy      | Behavior                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------- |
-| `strict`    | Reject non-ACGT primers/probes in NN thermodynamics.                                            |
-| `worst`     | Expand concrete variants and use the weakest score. Recommended for conservative assay ranking. |
-| `best`      | Use the strongest concrete variant.                                                             |
-| `mean`      | Average concrete variants.                                                                      |
-| `enumerate` | Emit per-expansion diagnostics where supported.                                                 |
+| Policy      | Behavior                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `matched`   | Default. Score the variant that fits the template site. Degenerate positions that mismatch the site in every variant use the best variant. |
+| `worst`     | Expand concrete variants and use the weakest score, as if only the least suitable variant were present.                                    |
+| `best`      | Use the strongest concrete variant, whether or not it is the one that fits the site.                                                       |
+| `mean`      | Average concrete variants.                                                                                                                 |
+| `enumerate` | Emit per-expansion diagnostics where supported.                                                                                            |
+| `strict`    | Reject non-ACGT primers/probes in NN thermodynamics.                                                                                       |
+
+`matched` does not model the lower concentration of each variant: a primer with 8
+variants supplies about one eighth of its concentration as the matching one.
 
 Always report the IUPAC metadata when present:
 `iupac_thermo_policy`, `iupac_expansion_count`, `iupac_expansion_capped`, and

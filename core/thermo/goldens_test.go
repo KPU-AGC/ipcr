@@ -330,7 +330,9 @@ func TestGoldenStructures(t *testing.T) {
 	for _, row := range readGoldenTSV(t, "testdata/structure_goldens.golden") {
 		row := row
 		t.Run(row["id"], func(t *testing.T) {
-			opts := DefaultStructureOptions(DefaultConditions())
+			cond := DefaultConditions()
+			cond.SaltModel = SaltModelMonovalent // the model these references were computed with
+			opts := DefaultStructureOptions(cond)
 			var got StructureResult
 			var ok bool
 			var err error

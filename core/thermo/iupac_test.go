@@ -22,12 +22,12 @@ func TestExpandIUPACCap(t *testing.T) {
 	}
 }
 
-func TestParseIUPACThermoPolicyDefaultWorst(t *testing.T) {
+func TestParseIUPACThermoPolicyDefaultMatched(t *testing.T) {
 	got, err := ParseIUPACThermoPolicy("")
 	if err != nil {
 		t.Fatalf("ParseIUPACThermoPolicy: %v", err)
 	}
-	if got != IUPACThermoPolicyWorst {
-		t.Fatalf("got %q, want %q", got, IUPACThermoPolicyWorst)
+	if got != IUPACThermoPolicyMatched {
+		t.Fatalf("got %q, want %q", got, IUPACThermoPolicyMatched)
 	}
 }

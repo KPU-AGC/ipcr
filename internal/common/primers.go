@@ -72,3 +72,47 @@ func AddSelfPairsUnique(pairs []primer.Pair) []primer.Pair {
 	}
 	return out
 }
+
+// AddCrossPairs appends one pair for every two different primers that no input
+// pair combines, because any two primers in one tube can amplify together. IDs
+// name both primers, as in "a.F+b.R". A primer sequence used by several pairs
+// counts once, under the first pair that has it. Length bounds are left unset, so
+// the global ones apply rather than those of either assay.
+//
+// The engine tries both orientations of a pair, so each combination is listed
+// once. Self pairs are not included.
+func AddCrossPairs(pairs []primer.Pair) []primer.Pair {
+	type oligo struct{ name, seq string }
+	combo := func(a, b string) [2]string {
+		if a > b {
+			a, b = b, a
+		}
+		return [2]string{a, b}
+	}
+
+	var oligos []oligo
+	seen := make(map[string]bool, 2*len(pairs))
+	designed := make(map[[2]string]bool, len(pairs))
+	add := func(name, seq string) {
+		if !seen[seq] {
+			seen[seq] = true
+			oligos = append(oligos, oligo{name, seq})
+		}
+	}
+	for _, p := range pairs {
+		f, r := strings.ToUpper(p.Forward), strings.ToUpper(p.Reverse)
+		designed[combo(f, r)] = true
+		add(p.ID+".F", f)
+		add(p.ID+".R", r)
+	}
+
+	out := append([]primer.Pair(nil), pairs...)
+	for i, a := range oligos {
+		for _, b := range oligos[i+1:] {
+			if !designed[combo(a.seq, b.seq)] {
+				out = append(out, primer.Pair{ID: a.name + "+" + b.name, Forward: a.seq, Reverse: b.seq})
+			}
+		}
+	}
+	return out
+}

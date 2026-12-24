@@ -16,6 +16,11 @@ func NewFlagSet(name string) *flag.FlagSet {
 		_, _ = fmt.Fprintln(out, "Usage:")
 		_, _ = fmt.Fprintf(out, "  %s [options] --forward AAA --reverse TTT --sequences ref.fa\n", name)
 		_, _ = fmt.Fprintf(out, "  %s [options] --forward AAA --reverse TTT ref*.fa gz/*.fa.gz\n", name)
+		if name == "ipcr-multiplex" {
+			_, _ = fmt.Fprintf(out, "  %s [options] --primers panel.tsv ref.fa\n", name)
+			_, _ = fmt.Fprintln(out, "\nMultiplex:")
+			_, _ = fmt.Fprintln(out, "      --cross-pairs           Also test primers from different --primers rows against each other [false]")
+		}
 	})
 	return fs
 }
@@ -41,9 +46,11 @@ func examplesFor(name string) func(io.Writer) {
 			_, _ = fmt.Fprintln(out, "Multiplex PCR: amplification with primer pools.")
 			_, _ = fmt.Fprintln(out, "Build primer pools from repeated -f/-r flags or a --primers TSV.")
 			_, _ = fmt.Fprintln(out, "Use --self to include A×rc(A) and B×rc(B) self-pairs.")
+			_, _ = fmt.Fprintln(out, "Use --cross-pairs to find off-target products between different pairs.")
 			_, _ = fmt.Fprintln(out, "\nExample:")
 			_, _ = fmt.Fprintln(out, "  ipcr-multiplex \\")
 			_, _ = fmt.Fprintln(out, "    --primers multiplex-pcr-assay.tsv \\")
+			_, _ = fmt.Fprintln(out, "    --cross-pairs \\")
 			_, _ = fmt.Fprintln(out, "    --output jsonl \\")
 			_, _ = fmt.Fprintln(out, "    --products \\")
 			_, _ = fmt.Fprintln(out, "    --sort \\")

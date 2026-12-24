@@ -9,11 +9,11 @@ import (
 // package managers such as Bioconda and may be overridden at build time by:
 //
 //	-X ipcr/internal/version.Version=<version>
-var Version = "5.0.0"
+var Version = "6.0.0"
 
 const (
 	EngineVersion       = "kmer-approx-seed-v0.2"
-	ThermoVersion       = "nn-structure-v1"
+	ThermoVersion       = "nn-structure-v1.1"
 	OutputSchemaVersion = "ipcr-jsonl-v1"
 )
 

@@ -6,6 +6,9 @@ import (
 )
 
 const (
+	// IUPACThermoPolicyMatched scores the variant that fits the template site. A
+	// degenerate primer is a mixture, and that variant is the one that binds.
+	IUPACThermoPolicyMatched   = "matched"
 	IUPACThermoPolicyStrict    = "strict"
 	IUPACThermoPolicyWorst     = "worst"
 	IUPACThermoPolicyBest      = "best"
@@ -16,13 +19,13 @@ const (
 func ParseIUPACThermoPolicy(s string) (string, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if s == "" {
-		return IUPACThermoPolicyWorst, nil
+		return IUPACThermoPolicyMatched, nil
 	}
 	switch s {
-	case IUPACThermoPolicyStrict, IUPACThermoPolicyWorst, IUPACThermoPolicyBest, IUPACThermoPolicyMean, IUPACThermoPolicyEnumerate:
+	case IUPACThermoPolicyMatched, IUPACThermoPolicyStrict, IUPACThermoPolicyWorst, IUPACThermoPolicyBest, IUPACThermoPolicyMean, IUPACThermoPolicyEnumerate:
 		return s, nil
 	default:
-		return "", fmt.Errorf("unknown IUPAC thermo policy %q (expected strict | worst | best | mean | enumerate)", s)
+		return "", fmt.Errorf("unknown IUPAC thermo policy %q (expected matched | strict | worst | best | mean | enumerate)", s)
 	}
 }
 

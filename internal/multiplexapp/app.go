@@ -129,6 +129,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 
 	fs := cli.NewFlagSet("ipcr-multiplex")
 	fs.SetOutput(io.Discard)
+	crossPairs := fs.Bool("cross-pairs", false, "also test primers from different --primers rows against each other")
 
 	// No args → help
 	if len(argv) == 0 {
@@ -186,6 +187,11 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 		return 0
 	}
 
+	if *crossPairs && opts.PrimerFile == "" {
+		clibase.PrintUsageError(stderr, fs, errors.New("--cross-pairs needs --primers; repeated --forward/--reverse primers are already combined with each other"))
+		return 2
+	}
+
 	var pairs []primer.Pair
 
 	switch {
@@ -197,8 +203,12 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 			_, _ = fmt.Fprintln(stderr, e)
 			return 2
 		}
+		designed := pairs
 		if opts.Self {
 			pairs = common.AddSelfPairsUnique(pairs)
+		}
+		if *crossPairs {
+			pairs = append(pairs, common.AddCrossPairs(designed)[len(designed):]...)
 		}
 
 	default:

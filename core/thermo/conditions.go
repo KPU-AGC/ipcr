@@ -23,6 +23,9 @@ const (
 	SaltModelOwczarzy08 SaltModel = "owczarzy08"
 )
 
+// DefaultSaltModel accounts for Mg2+, which every PCR contains.
+const DefaultSaltModel = SaltModelOwczarzy08
+
 // Conditions collects wet-lab inputs used by thermodynamic calculations.
 type Conditions struct {
 	AnnealC           float64
@@ -42,13 +45,13 @@ func DefaultConditions() Conditions {
 		MgM:          0.003,
 		DntpM:        0,
 		PrimerTotalM: 2.5e-7,
-		SaltModel:    SaltModelMonovalent,
+		SaltModel:    DefaultSaltModel,
 	}
 }
 
 func (m SaltModel) String() string {
 	if m == "" {
-		return string(SaltModelMonovalent)
+		return string(DefaultSaltModel)
 	}
 	return string(m)
 }
@@ -57,7 +60,7 @@ func (m SaltModel) String() string {
 func ParseSaltModel(raw string) (SaltModel, error) {
 	s := strings.TrimSpace(strings.ToLower(raw))
 	if s == "" {
-		return SaltModelMonovalent, nil
+		return DefaultSaltModel, nil
 	}
 	switch SaltModel(s) {
 	case SaltModelMonovalent, SaltModelOwczarzyLite, SaltModelOwczarzy08:

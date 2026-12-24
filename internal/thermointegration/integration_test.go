@@ -22,10 +22,10 @@ func TestThermo_VersionDoesNotRequireInputs(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d err=%s out=%s", code, errB.String(), out.String())
 	}
-	if !bytes.Contains(out.Bytes(), []byte("ipcr-thermo 5.0.0")) {
+	if !bytes.Contains(out.Bytes(), []byte("ipcr-thermo 6.0.0")) {
 		t.Fatalf("expected ipcr-thermo version output, got:\n%s", out.String())
 	}
-	if !bytes.Contains(out.Bytes(), []byte("thermo: nn-structure-v1")) {
+	if !bytes.Contains(out.Bytes(), []byte("thermo: nn-structure-v1.1")) {
 		t.Fatalf("expected nn-structure-v1 component version, got:\n%s", out.String())
 	}
 }

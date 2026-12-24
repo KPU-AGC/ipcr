@@ -128,6 +128,10 @@ ipcr-multiplex \
   Salmonella-Typhimurium.fna.gz
 ```
 
+Add `--cross-pairs` to also test primers from different rows against each other.
+Off-target products are labeled by the two primers that make them, such as
+`ST.F+SE.R`. `--max-length` sets their maximum length; per-row limits do not apply.
+
 ```json
 {
   "experiment_id": "ST",
@@ -144,7 +148,8 @@ ipcr-multiplex \
 ### Thermodynamically informed ranking:
 
 ```bash
-# With multiplex primer pool described by Xiong (2017); DOI: 10.3389/fmicb.2017.00420
+# With multiplex primer pool described by Xiong et al. (2017); DOI: 10.3389/fmicb.2017.00420
+# Genome: Salmonella Enteritidis strain PIR00532 chromosome (NZ_CP025559.1)
 ipcr-thermo \
   --oligo ATGTCTATAAGCACCACAATG         --oligo TCATTTCAATAATGATTCAAGC \
   --oligo CATTCTGACCTTTAAGCCGGTCAATGAG  --oligo CCAAAAAGCGAGACCTCAAACTTACTCAG \
@@ -155,14 +160,23 @@ ipcr-thermo \
 
 ```text
 source_file	sequence_id	experiment_id	start	end	length	type	fwd_mm	rev_mm	fwd_mm_i	rev_mm_i	score
-Salmonella-Enteritidis	NZ_CP025559.1	O3+O4	2446500	2446839	339	revcomp	0	0	-110.73864769266693
-Salmonella-Enteritidis	NZ_CP025559.1	O5+O6	2734882	2735037	155	revcomp	0	0	-120.79822631649216
-Salmonella-Enteritidis	NZ_CP025559.1	O1+O2	1853303	1854185	882	revcomp	0	0	-137.31230787351492
+Salmonella-Enteritidis.fna.gz	NZ_CP025559.1	O5+O6	2734882	2735037	155	revcomp	0	0			10.933398228466096
+Salmonella-Enteritidis.fna.gz	NZ_CP025559.1	O3+O4	2446500	2446839	339	revcomp	0	0			7.411128784629319
+Salmonella-Enteritidis.fna.gz	NZ_CP025559.1	O1+O2	1853303	1854185	882	revcomp	0	0			-5.049252787666158
 ```
+
+The three products are the paper's *flhB* (155 bp), *lygD* (339 bp) and *tcpS*
+(882 bp) targets. The default `binding` score ranks primer binding, not band
+brightness; use `--score-profile gel` to rank by expected band strength.
 
 ---
 
 ## Thermodynamic scoring scope
+
+By default, Mg²⁺ is included (`--salt-model owczarzy08`, `--mg 3mM`) and a
+degenerate primer is scored by the variant that fits each site
+(`--iupac-thermo-policy matched`). Set `--na`, `--mg`, `--dntp` and `--primer-conc`
+to your own reaction mix.
 
 `ipcr-thermo` has multiple thermodynamic implementation modes and empirical score profiles. Use the mode/profile labels in output metadata rather than treating all scores as one universal scale.
 

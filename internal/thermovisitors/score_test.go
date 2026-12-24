@@ -688,3 +688,33 @@ func TestStructureCacheDoesNotChangeScores(t *testing.T) {
 		t.Fatal("cache was not used")
 	}
 }
+
+// A degenerate primer is a mixture, and the variant that fits the site binds it.
+func TestMatchedPolicyScoresTheVariantThatFits(t *testing.T) {
+	const (
+		fwd, fwdSite = "AGAGTTTGATCMTGGCTCAG", "AGAGTTTGATCATGGCTCAG"
+		revPrimer    = "TACGGYTACCTTGTTAYGACTT"
+		revSite      = "TACGGTTACCTTGTTACGACTT"
+	)
+	amp := fwdSite + strings.Repeat("ACGT", 20) + rc5to3(revSite)
+	score := func(f, r, amp string) engine.Product {
+		_, got, err := Score{Model: thermomodel.NNStructureV1, StructHairpin: true, StructDimer: true, StructScale: 1}.Visit(
+			engine.Product{FwdPrimer: f, RevPrimer: r, Seq: amp, Length: len(amp)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	degenerate, exact := score(fwd, revPrimer, amp), score(fwdSite, revSite, amp)
+	if degenerate.Score != exact.Score {
+		t.Fatalf("matched score %.3f, exact primers %.3f", degenerate.Score, exact.Score)
+	}
+	if want := "fwd=" + fwdSite + ";rev=" + revSite; degenerate.Thermo.IUPACEffectiveVariant != want {
+		t.Fatalf("variant %q, want %q", degenerate.Thermo.IUPACEffectiveVariant, want)
+	}
+	// M (A/C) opposite a site that needs G is still a mismatch.
+	mismatched := strings.Replace(amp, "GATCATGG", "GATCGTGG", 1)
+	if got := score(fwd, revPrimer, mismatched); got.Thermo.Fwd.MismatchCount != 1 || got.Score >= degenerate.Score {
+		t.Fatalf("real mismatch: count=%d score %.3f vs %.3f", got.Thermo.Fwd.MismatchCount, got.Score, degenerate.Score)
+	}
+}

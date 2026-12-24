@@ -484,7 +484,11 @@ func structureGapPenaltyKcal(top, target3 string, cand gappedStemCandidate, cond
 	if prm, ok := stackParams(top[a1], top[a2]); ok {
 		// Same temperature and entropy salt correction as the stem it came from.
 		cond = cond.WithDefaults()
-		ds := prm.DS + 0.368*math.Log(positiveSalt(cond.EffectiveNaM()))
+		salt := cond.SaltModel
+		if salt == SaltModelOwczarzy08 {
+			salt = SaltModelOwczarzyLite // needs one Na+-equivalent value for a single stack
+		}
+		ds := prm.DS + 0.368*math.Log(positiveSalt(EffectiveMonovalent(cond.NaM, cond.MgM, cond.DntpM, salt)))
 		lostStack = -(prm.DH - (cond.AnnealC+273.15)*ds/1000.0)
 	}
 	if gapA == 0 || gapB == 0 {

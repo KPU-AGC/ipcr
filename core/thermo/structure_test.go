@@ -202,20 +202,25 @@ func TestHairpinPartitionDoesNotOverstabilizeOrdinaryPrimer(t *testing.T) {
 // Reference values: primer3 2.6 calc_hairpin at 50 mM Na+, 60 °C. The tolerance
 // allows for terminal-mismatch and tetraloop bonuses that this model omits.
 func TestBestHairpinTracksPrimer3(t *testing.T) {
-	opts := DefaultStructureOptions(DefaultConditions())
 	for _, tc := range []struct {
-		seq string
-		dg  float64
+		model SaltModel
+		seq   string
+		dg    float64
 	}{
-		{"GCGCGTTTTCGCGC", -2.4},
-		{"CATTCTGACCTTTAAGCCGGTCAATGAG", 1.3},
+		{SaltModelMonovalent, "GCGCGTTTTCGCGC", -2.4},
+		{SaltModelMonovalent, "CATTCTGACCTTTAAGCCGGTCAATGAG", 1.3},
+		// 3 mM Mg2+
+		{SaltModelOwczarzy08, "GCGCGTTTTCGCGC", -3.0},
+		{SaltModelOwczarzy08, "CATTCTGACCTTTAAGCCGGTCAATGAG", 0.5},
 	} {
-		got, ok, err := BestHairpin(tc.seq, opts)
+		cond := DefaultConditions()
+		cond.SaltModel = tc.model
+		got, ok, err := BestHairpin(tc.seq, DefaultStructureOptions(cond))
 		if err != nil || !ok {
 			t.Fatalf("%s: ok=%v err=%v", tc.seq, ok, err)
 		}
 		if d := got.DeltaGAtAnnealKcal - tc.dg; d < -0.5 || d > 2.0 {
-			t.Fatalf("%s: ΔG=%.2f, primer3 %.2f", tc.seq, got.DeltaGAtAnnealKcal, tc.dg)
+			t.Fatalf("%s, %s: ΔG=%.2f, primer3 %.2f", tc.model, tc.seq, got.DeltaGAtAnnealKcal, tc.dg)
 		}
 	}
 }

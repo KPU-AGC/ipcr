@@ -2,8 +2,10 @@
 package thermovisitors
 
 import (
+	"errors"
 	"fmt"
 	"ipcr-core/engine"
+	core "ipcr-core/primer"
 	probeanno "ipcr-core/probe"
 	"ipcr-core/thermo"
 	"ipcr-core/thermoaddons"
@@ -111,9 +113,6 @@ func (v Score) conditions() thermo.Conditions {
 	if c.PrimerTotalM == 0 {
 		c.PrimerTotalM = v.PrimerConc_M
 	}
-	if c.SaltModel == "" {
-		c.SaltModel = thermo.SaltModelMonovalent
-	}
 	return c.WithDefaults()
 }
 
@@ -133,7 +132,7 @@ func (v Score) scoreProfile() string {
 func (v Score) iupacThermoPolicy() string {
 	policy, err := thermo.ParseIUPACThermoPolicy(v.IUPACThermoPolicy)
 	if err != nil {
-		return thermo.IUPACThermoPolicyWorst
+		return thermo.IUPACThermoPolicyMatched
 	}
 	return policy
 }
@@ -787,6 +786,14 @@ func (v Score) primerPairVariants(p engine.Product) ([]primerPairVariant, bool, 
 	}
 
 	maxExp := v.iupacThermoMaxExpansions()
+	fwdMatched, revMatched := p.FwdPrimer, p.RevPrimer
+	if len(p.Seq) >= len(p.FwdPrimer) && len(p.Seq) >= len(p.RevPrimer) {
+		fwdMatched = siteMatchedCode(p.FwdPrimer, comp5to3(strings.ToUpper(p.Seq[:len(p.FwdPrimer)])))
+		revMatched = siteMatchedCode(p.RevPrimer, rev(strings.ToUpper(p.Seq[len(p.Seq)-len(p.RevPrimer):])))
+	}
+	if policy == thermo.IUPACThermoPolicyMatched {
+		p.FwdPrimer, p.RevPrimer = fwdMatched, revMatched
+	}
 	fwdExp, fwdCapped, err := thermo.ExpandIUPAC(p.FwdPrimer, maxExp)
 	if err != nil {
 		return nil, false, fmt.Errorf("forward primer IUPAC expansion: %w", err)
@@ -801,11 +808,13 @@ func (v Score) primerPairVariants(p engine.Product) ([]primerPairVariant, bool, 
 	// A capped expansion keeps the alphabetically first variants. Always include
 	// the pair that fits this product, or every scored variant may be mismatched.
 	var matched primerPairVariant
-	if capped && len(p.Seq) >= len(p.FwdPrimer) && len(p.Seq) >= len(p.RevPrimer) {
-		matched = primerPairVariant{
-			Fwd: siteMatchedVariant(p.FwdPrimer, comp5to3(strings.ToUpper(p.Seq[:len(p.FwdPrimer)]))),
-			Rev: siteMatchedVariant(p.RevPrimer, rev(strings.ToUpper(p.Seq[len(p.Seq)-len(p.RevPrimer):]))),
+	if capped {
+		f, _, errF := thermo.ExpandIUPAC(fwdMatched, 1)
+		r, _, errR := thermo.ExpandIUPAC(revMatched, 1)
+		if err := errors.Join(errF, errR); err != nil {
+			return nil, false, err
 		}
+		matched = primerPairVariant{Fwd: f[0], Rev: r[0]}
 		out = append(out, matched)
 	}
 	for _, f := range fwdExp {
@@ -822,22 +831,20 @@ func (v Score) primerPairVariants(p engine.Product) ([]primerPairVariant, bool, 
 	return out, capped, nil
 }
 
-// siteMatchedVariant picks, at each degenerate position, the allowed base that
-// pairs with the primer-aligned 3'→5' target, or the first allowed base.
-func siteMatchedVariant(primer, target3to5 string) string {
-	out := make([]byte, 0, len(primer))
-	for i := 0; i < len(primer); i++ {
-		bases, _, err := thermo.ExpandIUPAC(primer[i:i+1], 0)
-		if err != nil {
-			return ""
+// siteMatchedCode replaces each degenerate base that can pair with the
+// primer-aligned 3'→5' target by the one base that does. Degenerate positions
+// that mismatch the target in every variant stay degenerate.
+func siteMatchedCode(primer, target3to5 string) string {
+	out := []byte(strings.ToUpper(primer))
+	for i := range out {
+		if i >= len(target3to5) {
+			break
 		}
-		pick := bases[0][0]
-		for _, b := range bases {
-			if wcACGT(b[0], target3to5[i]) {
-				pick = b[0]
+		for _, b := range []byte("ACGT") {
+			if wcACGT(b, target3to5[i]) && core.BaseMatch(b, out[i]) {
+				out[i] = b
 			}
 		}
-		out = append(out, pick)
 	}
 	return string(out)
 }
@@ -989,7 +996,7 @@ func (v Score) visitNNWithIUPAC(p engine.Product, scorer nnVariantScorer) (bool,
 
 	bestIdx := 0
 	switch policy {
-	case thermo.IUPACThermoPolicyBest:
+	case thermo.IUPACThermoPolicyMatched, thermo.IUPACThermoPolicyBest:
 		for i := 1; i < len(scored); i++ {
 			if scored[i].Score > scored[bestIdx].Score {
 				bestIdx = i
@@ -1007,7 +1014,7 @@ func (v Score) visitNNWithIUPAC(p engine.Product, scorer nnVariantScorer) (bool,
 		annotateIUPACThermo(&out, policy, len(scored), capped, effective, summaries)
 		return true, out, nil
 	default:
-		// worst is the default and the most conservative assay-design behavior.
+		// worst: the most conservative assay-design behavior.
 		for i := 1; i < len(scored); i++ {
 			if scored[i].Score < scored[bestIdx].Score {
 				bestIdx = i
@@ -1440,8 +1447,12 @@ func (v Score) scoreProbeThermoDetails(p engine.Product) (engine.ProbeThermoDeta
 			return details, fmt.Errorf("--probe with --iupac-thermo-policy strict requires A/C/G/T probe sequence")
 		}
 	} else {
+		code := probeSeq
+		if policy == thermo.IUPACThermoPolicyMatched {
+			code = siteMatchedCode(probeSeq, probeTarget3to5(ann.Strand, ann.Site))
+		}
 		var err error
-		expanded, capped, err = thermo.ExpandIUPAC(probeSeq, v.iupacThermoMaxExpansions())
+		expanded, capped, err = thermo.ExpandIUPAC(code, v.iupacThermoMaxExpansions())
 		if err != nil {
 			return details, fmt.Errorf("--probe %q: %v", probeSeq, err)
 		}
@@ -1463,7 +1474,7 @@ func (v Score) scoreProbeThermoDetails(p engine.Product) (engine.ProbeThermoDeta
 
 	bestIdx := 0
 	switch policy {
-	case thermo.IUPACThermoPolicyBest:
+	case thermo.IUPACThermoPolicyMatched, thermo.IUPACThermoPolicyBest:
 		for i := 1; i < len(scored); i++ {
 			if scored[i].Result.AnnealMarginC > scored[bestIdx].Result.AnnealMarginC {
 				bestIdx = i
@@ -1475,7 +1486,7 @@ func (v Score) scoreProbeThermoDetails(p engine.Product) (engine.ProbeThermoDeta
 	case thermo.IUPACThermoPolicyEnumerate:
 		return meanProbeDetails(details, scored, capped, "enumerate"), nil
 	default:
-		// worst is the default for assay-design conservatism.
+		// worst, for assay-design conservatism.
 		for i := 1; i < len(scored); i++ {
 			if scored[i].Result.AnnealMarginC < scored[bestIdx].Result.AnnealMarginC {
 				bestIdx = i

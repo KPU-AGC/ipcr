@@ -100,13 +100,13 @@ func TestParseArgs_HelpShowsThermoModelFlag(t *testing.T) {
 	}
 }
 
-func TestParseArgs_DefaultSaltModelIsMonovalent(t *testing.T) {
+func TestParseArgs_DefaultSaltModelIsOwczarzy08(t *testing.T) {
 	opts, err := parseArgsForTest(minimalArgs()...)
 	if err != nil {
 		t.Fatalf("ParseArgs returned error: %v", err)
 	}
-	if opts.SaltModel != thermo.SaltModelMonovalent.String() {
-		t.Fatalf("got salt model %q, want %q", opts.SaltModel, thermo.SaltModelMonovalent)
+	if opts.SaltModel != thermo.SaltModelOwczarzy08.String() {
+		t.Fatalf("got salt model %q, want %q", opts.SaltModel, thermo.SaltModelOwczarzy08)
 	}
 }
 
@@ -154,13 +154,13 @@ func TestParseArgs_DNTPFlag(t *testing.T) {
 	}
 }
 
-func TestParseArgs_DefaultIUPACThermoPolicyIsWorst(t *testing.T) {
+func TestParseArgs_DefaultIUPACThermoPolicyIsMatched(t *testing.T) {
 	opts, err := parseArgsForTest(minimalArgs()...)
 	if err != nil {
 		t.Fatalf("ParseArgs returned error: %v", err)
 	}
-	if opts.IUPACThermoPolicy != thermo.IUPACThermoPolicyWorst {
-		t.Fatalf("got policy %q, want %q", opts.IUPACThermoPolicy, thermo.IUPACThermoPolicyWorst)
+	if opts.IUPACThermoPolicy != thermo.IUPACThermoPolicyMatched {
+		t.Fatalf("got policy %q, want %q", opts.IUPACThermoPolicy, thermo.IUPACThermoPolicyMatched)
 	}
 	if opts.IUPACThermoMaxExpansions != 256 {
 		t.Fatalf("got max expansions %d, want 256", opts.IUPACThermoMaxExpansions)

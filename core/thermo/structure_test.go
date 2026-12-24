@@ -112,7 +112,7 @@ func TestBestHairpinV2FindsBulgedStem(t *testing.T) {
 
 func TestBestCrossDimerV2FindsBulgedDimer(t *testing.T) {
 	opts := DefaultStructureOptions(DefaultConditions())
-	got, ok, err := BestCrossDimerV2("TTTTTGCGCG", "AAAAAGCGTCG", opts)
+	got, ok, err := BestCrossDimerV2("TTTTTGCGCGCGCG", "AAAAACGCGTCGCG", opts)
 	if err != nil {
 		t.Fatalf("BestCrossDimerV2 error: %v", err)
 	}
@@ -183,5 +183,39 @@ func TestBestHairpinPartitionAddsNonCrossingDPEnsemble(t *testing.T) {
 	}
 	if part.DeltaGAtAnnealKcal > v2.DeltaGAtAnnealKcal+1e-9 {
 		t.Fatalf("partition ensemble should not be weaker than v2 candidate: v2=%+v part=%+v", v2, part)
+	}
+}
+
+// The flat-energy DP once overrode the stem-loop ΔG and turned this ordinary
+// primer into a -12 kcal/mol hairpin at 60 °C. primer3 finds no stable hairpin.
+func TestHairpinPartitionDoesNotOverstabilizeOrdinaryPrimer(t *testing.T) {
+	opts := DefaultStructureOptions(DefaultConditions())
+	got, ok, err := BestHairpinPartition("GGATCCTTAGCAGTCGATTC", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok && got.DeltaGAtAnnealKcal < 0 {
+		t.Fatalf("spurious stable hairpin: %+v", got)
+	}
+}
+
+// Reference values: primer3 2.6 calc_hairpin at 50 mM Na+, 60 °C. The tolerance
+// allows for terminal-mismatch and tetraloop bonuses that this model omits.
+func TestBestHairpinTracksPrimer3(t *testing.T) {
+	opts := DefaultStructureOptions(DefaultConditions())
+	for _, tc := range []struct {
+		seq string
+		dg  float64
+	}{
+		{"GCGCGTTTTCGCGC", -2.4},
+		{"CATTCTGACCTTTAAGCCGGTCAATGAG", 1.3},
+	} {
+		got, ok, err := BestHairpin(tc.seq, opts)
+		if err != nil || !ok {
+			t.Fatalf("%s: ok=%v err=%v", tc.seq, ok, err)
+		}
+		if d := got.DeltaGAtAnnealKcal - tc.dg; d < -0.5 || d > 2.0 {
+			t.Fatalf("%s: ΔG=%.2f, primer3 %.2f", tc.seq, got.DeltaGAtAnnealKcal, tc.dg)
+		}
 	}
 }

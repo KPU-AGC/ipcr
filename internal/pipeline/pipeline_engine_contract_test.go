@@ -6,6 +6,7 @@ import (
 	"ipcr-core/engine"
 	"ipcr-core/primer"
 	"os"
+	"sync"
 	"testing"
 )
 
@@ -58,6 +59,7 @@ func TestForEachProduct_UsesSimulatorAndFillsSeq(t *testing.T) {
 }
 
 type countingCompiledEng struct {
+	mu            sync.Mutex // counters are updated by several workers
 	base          *engine.Engine
 	compileCalls  int
 	compiledCalls int
@@ -65,17 +67,23 @@ type countingCompiledEng struct {
 }
 
 func (e *countingCompiledEng) CompilePanel(pairs []primer.Pair) *engine.CompiledPanel {
+	e.mu.Lock()
 	e.compileCalls++
+	e.mu.Unlock()
 	return e.base.CompilePanel(pairs)
 }
 
 func (e *countingCompiledEng) SimulateCompiled(seqID string, seq []byte, cp *engine.CompiledPanel) []engine.Product {
+	e.mu.Lock()
 	e.compiledCalls++
+	e.mu.Unlock()
 	return e.base.SimulateCompiled(seqID, seq, cp)
 }
 
 func (e *countingCompiledEng) SimulateBatch(seqID string, seq []byte, pairs []primer.Pair) []engine.Product {
+	e.mu.Lock()
 	e.batchCalls++
+	e.mu.Unlock()
 	return e.base.SimulateBatch(seqID, seq, pairs)
 }
 
@@ -131,6 +139,7 @@ func TestForEachProduct_UsesCompiledSimulatorOnce(t *testing.T) {
 }
 
 type countingScratchCompiledEng struct {
+	mu                   sync.Mutex // counters are updated by several workers
 	base                 *engine.Engine
 	compileCalls         int
 	compiledCalls        int
@@ -141,6 +150,7 @@ type countingScratchCompiledEng struct {
 }
 
 type countingStreamingCompiledEng struct {
+	mu                   sync.Mutex // counters are updated by several workers
 	base                 *engine.Engine
 	compileCalls         int
 	compiledCalls        int
@@ -151,62 +161,86 @@ type countingStreamingCompiledEng struct {
 }
 
 func (e *countingScratchCompiledEng) CompilePanel(pairs []primer.Pair) *engine.CompiledPanel {
+	e.mu.Lock()
 	e.compileCalls++
+	e.mu.Unlock()
 	return e.base.CompilePanel(pairs)
 }
 
 func (e *countingScratchCompiledEng) SimulateCompiled(seqID string, seq []byte, cp *engine.CompiledPanel) []engine.Product {
+	e.mu.Lock()
 	e.compiledCalls++
+	e.mu.Unlock()
 	return e.base.SimulateCompiled(seqID, seq, cp)
 }
 
 func (e *countingScratchCompiledEng) NewSimulationScratch(cp *engine.CompiledPanel) *engine.SimulationScratch {
+	e.mu.Lock()
 	e.scratchCalls++
+	e.mu.Unlock()
 	return e.base.NewSimulationScratch(cp)
 }
 
 func (e *countingScratchCompiledEng) SimulateCompiledWithScratch(seqID string, seq []byte, cp *engine.CompiledPanel, scratch *engine.SimulationScratch) []engine.Product {
+	e.mu.Lock()
 	e.scratchCompiledCalls++
+	e.mu.Unlock()
 	return e.base.SimulateCompiledWithScratch(seqID, seq, cp, scratch)
 }
 
 func (e *countingScratchCompiledEng) ForEachCompiledProduct(seqID string, seq []byte, cp *engine.CompiledPanel, scratch *engine.SimulationScratch, emit func(engine.Product) error) error {
+	e.mu.Lock()
 	e.streamCalls++
+	e.mu.Unlock()
 	return e.base.ForEachCompiledProduct(seqID, seq, cp, scratch, emit)
 }
 
 func (e *countingScratchCompiledEng) SimulateBatch(seqID string, seq []byte, pairs []primer.Pair) []engine.Product {
+	e.mu.Lock()
 	e.batchCalls++
+	e.mu.Unlock()
 	return e.base.SimulateBatch(seqID, seq, pairs)
 }
 
 func (e *countingStreamingCompiledEng) CompilePanel(pairs []primer.Pair) *engine.CompiledPanel {
+	e.mu.Lock()
 	e.compileCalls++
+	e.mu.Unlock()
 	return e.base.CompilePanel(pairs)
 }
 
 func (e *countingStreamingCompiledEng) SimulateCompiled(seqID string, seq []byte, cp *engine.CompiledPanel) []engine.Product {
+	e.mu.Lock()
 	e.compiledCalls++
+	e.mu.Unlock()
 	return e.base.SimulateCompiled(seqID, seq, cp)
 }
 
 func (e *countingStreamingCompiledEng) NewSimulationScratch(cp *engine.CompiledPanel) *engine.SimulationScratch {
+	e.mu.Lock()
 	e.scratchCalls++
+	e.mu.Unlock()
 	return e.base.NewSimulationScratch(cp)
 }
 
 func (e *countingStreamingCompiledEng) SimulateCompiledWithScratch(seqID string, seq []byte, cp *engine.CompiledPanel, scratch *engine.SimulationScratch) []engine.Product {
+	e.mu.Lock()
 	e.scratchCompiledCalls++
+	e.mu.Unlock()
 	return e.base.SimulateCompiledWithScratch(seqID, seq, cp, scratch)
 }
 
 func (e *countingStreamingCompiledEng) ForEachCompiledProduct(seqID string, seq []byte, cp *engine.CompiledPanel, scratch *engine.SimulationScratch, emit func(engine.Product) error) error {
+	e.mu.Lock()
 	e.streamingCalls++
+	e.mu.Unlock()
 	return e.base.ForEachCompiledProduct(seqID, seq, cp, scratch, emit)
 }
 
 func (e *countingStreamingCompiledEng) SimulateBatch(seqID string, seq []byte, pairs []primer.Pair) []engine.Product {
+	e.mu.Lock()
 	e.batchCalls++
+	e.mu.Unlock()
 	return e.base.SimulateBatch(seqID, seq, pairs)
 }
 

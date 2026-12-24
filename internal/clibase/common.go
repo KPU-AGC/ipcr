@@ -149,6 +149,21 @@ func Validate(c *Common) error {
 	if len(c.SeqFiles) == 0 {
 		return errors.New("at least one sequence file is required")
 	}
+	return ValidateSettings(c)
+}
+
+// ValidateSettings checks the shared options that do not depend on how primers
+// were supplied. Every CLI must call it, directly or through Validate.
+func ValidateSettings(c *Common) error {
+	if c.Mismatches < 0 {
+		return errors.New("--mismatches must be ≥ 0")
+	}
+	if c.MinLen < 0 {
+		return errors.New("--min-length must be ≥ 0")
+	}
+	if c.MaxLen < 0 {
+		return errors.New("--max-length must be ≥ 0")
+	}
 	if c.Threads < 0 {
 		return errors.New("--threads must be ≥ 0")
 	}

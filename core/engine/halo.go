@@ -1,5 +1,7 @@
 package engine
 
+import "sort"
+
 // seqRange is a half-open interval [start, end) over sequence coordinates.
 type seqRange struct {
 	start int
@@ -23,54 +25,32 @@ func nonACGTRanges(seq []byte) []seqRange {
 	return ranges
 }
 
-func forEachNonACGTHaloStart(seqLen, primerLen int, ranges []seqRange, fn func(start int)) {
-	if seqLen <= 0 || primerLen <= 0 || primerLen > seqLen || len(ranges) == 0 || fn == nil {
-		return
+// matchableHaloRanges returns the start ranges, ascending and disjoint, whose
+// primerLen window covers 1..maxMM bytes of some non-ACGT run. A non-ACGT byte is
+// always a mismatch, so windows deeper inside a run can never match. Skipping
+// them keeps assembly gaps of millions of N from being verified base by base.
+func matchableHaloRanges(primerLen, maxMM int, runs []seqRange) []seqRange {
+	starts := make([]seqRange, 0, 2*len(runs))
+	for _, r := range runs {
+		first, last := r.start-primerLen+1, r.end-1
+		if r.end-r.start <= maxMM || primerLen <= maxMM {
+			starts = append(starts, seqRange{first, last + 1})
+			continue
+		}
+		starts = append(starts, seqRange{first, first + maxMM}, seqRange{last - maxMM + 1, last + 1})
 	}
-
-	limit := seqLen - primerLen
-	curLo, curHi := -1, -1
-	emit := func() {
-		if curLo < 0 {
-			return
-		}
-		for start := curLo; start <= curHi; start++ {
-			fn(start)
-		}
-	}
-
-	for _, r := range ranges {
-		if r.end <= r.start {
-			continue
-		}
-
-		lo := r.start - primerLen + 1
-		if lo < 0 {
-			lo = 0
-		}
-		hi := r.end - 1
-		if hi > limit {
-			hi = limit
-		}
-		if hi < lo {
-			continue
-		}
-
-		if curLo < 0 {
-			curLo, curHi = lo, hi
-			continue
-		}
-		if lo <= curHi+1 {
-			if hi > curHi {
-				curHi = hi
+	sort.Slice(starts, func(i, j int) bool { return starts[i].start < starts[j].start })
+	merged := starts[:0]
+	for _, s := range starts {
+		if n := len(merged); n > 0 && s.start <= merged[n-1].end {
+			if s.end > merged[n-1].end {
+				merged[n-1].end = s.end
 			}
 			continue
 		}
-
-		emit()
-		curLo, curHi = lo, hi
+		merged = append(merged, s)
 	}
-	emit()
+	return merged
 }
 
 func scanNonACGTHalos(seq []byte, cp *CompiledPanel, tryStart func(pairIdx int, which byte, start int)) {
@@ -78,31 +58,38 @@ func scanNonACGTHalos(seq []byte, cp *CompiledPanel, tryStart func(pairIdx int, 
 		return
 	}
 
-	ranges := nonACGTRanges(seq)
-	if len(ranges) == 0 {
+	runs := nonACGTRanges(seq)
+	if len(runs) == 0 {
 		return
 	}
 
+	byLen := make(map[int][]seqRange)
+	scan := func(pairIdx int, which byte, primerLen int) {
+		if !compiledHas(cp.Have, pairIdx, which) || primerLen > len(seq) {
+			return
+		}
+		ranges, ok := byLen[primerLen]
+		if !ok {
+			ranges = matchableHaloRanges(primerLen, cp.Cfg.MaxMM, runs)
+			byLen[primerLen] = ranges
+		}
+		for _, r := range ranges {
+			lo, hi := r.start, r.end
+			if lo < 0 {
+				lo = 0
+			}
+			if limit := len(seq) - primerLen + 1; hi > limit {
+				hi = limit
+			}
+			for start := lo; start < hi; start++ {
+				tryStart(pairIdx, which, start)
+			}
+		}
+	}
 	for i := range cp.Pairs {
-		if compiledHas(cp.Have, i, 'A') {
-			forEachNonACGTHaloStart(len(seq), len(cp.fwdASeq(i)), ranges, func(start int) {
-				tryStart(i, 'A', start)
-			})
-		}
-		if compiledHas(cp.Have, i, 'B') {
-			forEachNonACGTHaloStart(len(seq), len(cp.fwdBSeq(i)), ranges, func(start int) {
-				tryStart(i, 'B', start)
-			})
-		}
-		if compiledHas(cp.Have, i, 'a') {
-			forEachNonACGTHaloStart(len(seq), len(cp.rcASeq(i)), ranges, func(start int) {
-				tryStart(i, 'a', start)
-			})
-		}
-		if compiledHas(cp.Have, i, 'b') {
-			forEachNonACGTHaloStart(len(seq), len(cp.rcBSeq(i)), ranges, func(start int) {
-				tryStart(i, 'b', start)
-			})
-		}
+		scan(i, 'A', len(cp.fwdASeq(i)))
+		scan(i, 'B', len(cp.fwdBSeq(i)))
+		scan(i, 'a', len(cp.rcASeq(i)))
+		scan(i, 'b', len(cp.rcBSeq(i)))
 	}
 }

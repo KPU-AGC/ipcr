@@ -8,17 +8,6 @@ import (
 	"strings"
 )
 
-// productSortCoords returns record-global coordinates. Chunked records are named
-// like "record_id:start-end"; their Product.Start/End values are chunk-local.
-func productSortCoords(p engine.Product) (base string, start, end int) {
-	base, off, ok := SplitChunkSuffix(p.SequenceID)
-	if !ok {
-		base = p.SequenceID
-		off = 0
-	}
-	return base, p.Start + off, p.End + off
-}
-
 func intsKey(a []int) string {
 	if len(a) == 0 {
 		return ""
@@ -35,16 +24,14 @@ func LessProduct(a, b engine.Product) bool {
 	if a.SourceFile != b.SourceFile {
 		return a.SourceFile < b.SourceFile
 	}
-	aBase, aStart, aEnd := productSortCoords(a)
-	bBase, bStart, bEnd := productSortCoords(b)
-	if aBase != bBase {
-		return aBase < bBase
+	if a.SequenceID != b.SequenceID {
+		return a.SequenceID < b.SequenceID
 	}
-	if aStart != bStart {
-		return aStart < bStart
+	if a.Start != b.Start {
+		return a.Start < b.Start
 	}
-	if aEnd != bEnd {
-		return aEnd < bEnd
+	if a.End != b.End {
+		return a.End < b.End
 	}
 	if a.Length != b.Length {
 		return a.Length < b.Length
@@ -66,9 +53,6 @@ func LessProduct(a, b engine.Product) bool {
 	}
 	if ai, bi := intsKey(a.RevMismatchIdx), intsKey(b.RevMismatchIdx); ai != bi {
 		return ai < bi
-	}
-	if a.SequenceID != b.SequenceID {
-		return a.SequenceID < b.SequenceID
 	}
 	return a.Seq < b.Seq
 }

@@ -7,6 +7,7 @@ import (
 	"ipcr-core/primer"
 	"ipcr/internal/clibase"
 	"ipcr/internal/cliutil"
+	"ipcr/internal/output"
 )
 
 type Options struct {
@@ -93,6 +94,10 @@ func ParseArgs(fs *flag.FlagSet, argv []string) (Options, error) {
 
 	if err := clibase.AfterParse(fs, &c, noHeader, posArgs); err != nil {
 		return o, err
+	}
+
+	if c.Output == output.FormatFASTA {
+		return o, fmt.Errorf("--output fasta is not supported by ipcr-nested; use text, json or jsonl")
 	}
 
 	// Validate inner

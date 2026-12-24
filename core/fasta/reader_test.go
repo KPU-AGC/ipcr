@@ -103,14 +103,14 @@ func TestStreamChunksPathCtx_RollingOverlap(t *testing.T) {
 		t.Fatalf("StreamChunksPathCtx: %v", err)
 	}
 
-	wantIDs := []string{"s:0-5", "s:3-8", "s:6-11", "s:9-12"}
+	wantOffsets := []int{0, 3, 6, 9}
 	wantSeqs := []string{"ACGTA", "TACGT", "GTACG", "CGT"}
-	if len(got) != len(wantIDs) {
-		t.Fatalf("got %d chunks, want %d: %+v", len(got), len(wantIDs), got)
+	if len(got) != len(wantOffsets) {
+		t.Fatalf("got %d chunks, want %d: %+v", len(got), len(wantOffsets), got)
 	}
-	for i := range wantIDs {
-		if got[i].ID != wantIDs[i] || string(got[i].Seq) != wantSeqs[i] {
-			t.Fatalf("chunk %d got %q %q, want %q %q", i, got[i].ID, got[i].Seq, wantIDs[i], wantSeqs[i])
+	for i := range wantOffsets {
+		if got[i].ID != "s" || got[i].Offset != wantOffsets[i] || string(got[i].Seq) != wantSeqs[i] {
+			t.Fatalf("chunk %d got %+v, want offset %d seq %q", i, got[i], wantOffsets[i], wantSeqs[i])
 		}
 	}
 }

@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"bytes"
 	"ipcr-core/primer"
+	"math/rand"
 	"reflect"
 	"testing"
 )
@@ -14,18 +16,58 @@ func TestNonACGTRangesTreatLowercaseACGTAsCanonical(t *testing.T) {
 	}
 }
 
-func TestForEachNonACGTHaloStartMergesOverlappingHalos(t *testing.T) {
-	ranges := []seqRange{{start: 5, end: 6}, {start: 7, end: 8}}
-	var got []int
-	forEachNonACGTHaloStart(20, 6, ranges, func(start int) {
-		got = append(got, start)
-	})
+func TestMatchableHaloRangesMergeAndSkipRunInteriors(t *testing.T) {
+	// Overlapping halos of nearby single bytes merge into one range.
+	got := matchableHaloRanges(6, 1, []seqRange{{5, 6}, {7, 8}})
+	if want := []seqRange{{0, 8}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ranges = %#v, want %#v", got, want)
+	}
+	// Windows holding more than maxMM bytes of a long run cannot match.
+	got = matchableHaloRanges(20, 2, []seqRange{{100, 5_000_100}})
+	if want := []seqRange{{81, 83}, {5_000_098, 5_000_100}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ranges = %#v, want %#v", got, want)
+	}
+}
 
-	// A 6-mer overlapping the first reset byte can start at 0..5; one overlapping
-	// the second can start at 2..7. These halos overlap and should be emitted once.
-	want := []int{0, 1, 2, 3, 4, 5, 6, 7}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("halo starts = %#v, want %#v", got, want)
+// With HitCap set, a sequence containing N must give the same matches as a
+// capped full scan, without falling back to one.
+func TestHitCapWithNonACGTMatchesBruteForce(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	const alphabet = "ACGTACGTACGTN"
+	for trial := 0; trial < 3000; trial++ {
+		seq := make([]byte, 80+r.Intn(200))
+		for i := range seq {
+			seq[i] = alphabet[r.Intn(len(alphabet))]
+		}
+		if r.Intn(2) == 0 { // one longer gap
+			at := r.Intn(len(seq) - 15)
+			copy(seq[at:], bytes.Repeat([]byte("N"), 1+r.Intn(15)))
+		}
+		site := func() string {
+			b := make([]byte, 5+r.Intn(4))
+			for i := range b {
+				b[i] = "ACGT"[r.Intn(4)]
+			}
+			return string(b)
+		}
+		pairs := []primer.Pair{{ID: "p", Forward: site(), Reverse: site()}}
+		eng := New(Config{MaxMM: 1 + r.Intn(3), TerminalWindow: r.Intn(4), HitCap: r.Intn(6), SeedLen: 4})
+		assertProductMultisetEqual(t, eng.SimulateBatch("s", seq, pairs), eng.SimulateBatchBruteForce("s", seq, pairs))
+	}
+}
+
+func TestHitCapIgnoresSitesRejectedByTerminalWindow(t *testing.T) {
+	// "CCTACC" is rc(reverse) with a mismatch under the primer's 3' base.
+	seq := []byte("CCTACCAACCTACCAAACGTACAAAAGGTACC")
+	pair := primer.Pair{ID: "p", Forward: "ACGTAC", Reverse: "GGTACC"}
+	for _, seedLen := range []int{-1, 6} { // unseeded fallback and seeded scan
+		eng := New(Config{MaxMM: 1, TerminalWindow: 3, HitCap: 1, SeedLen: seedLen, MaxLen: 100})
+		if got := eng.Simulate("s", seq, pair); len(got) != 1 {
+			t.Fatalf("seedLen %d: got %d products, want 1", seedLen, len(got))
+		}
+		if !eng.HitCapReached() {
+			t.Fatalf("seedLen %d: HitCapReached = false", seedLen)
+		}
 	}
 }
 

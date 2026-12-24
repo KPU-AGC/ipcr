@@ -12,8 +12,8 @@ func testJoinInputs(seq []byte, pair primer.Pair, cfg Config) ([]primer.Match, [
 	tw := cfg.TerminalWindow
 	fwdA := primer.FindMatches(seq, []byte(pair.Forward), cfg.MaxMM, cfg.HitCap, tw)
 	fwdB := primer.FindMatches(seq, []byte(pair.Reverse), cfg.MaxMM, cfg.HitCap, tw)
-	revA := filterLeftTW(primer.FindMatches(seq, primer.RevComp([]byte(pair.Forward)), cfg.MaxMM, cfg.HitCap, 0), tw)
-	revB := filterLeftTW(primer.FindMatches(seq, primer.RevComp([]byte(pair.Reverse)), cfg.MaxMM, cfg.HitCap, 0), tw)
+	revA := primer.FindMatchesWindows(seq, primer.RevComp([]byte(pair.Forward)), cfg.MaxMM, cfg.HitCap, tw, 0)
+	revB := primer.FindMatchesWindows(seq, primer.RevComp([]byte(pair.Reverse)), cfg.MaxMM, cfg.HitCap, tw, 0)
 	return fwdA, fwdB, revA, revB
 }
 

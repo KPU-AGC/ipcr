@@ -28,6 +28,9 @@ type Product struct {
 	// meaning depends on the selected thermo model; see Thermo for components.
 	Score float64 `json:"score,omitempty"`
 
+	// Scored marks Score as meaningful, so that a score of exactly 0 is reported.
+	Scored bool `json:"-"`
+
 	// Optional thermodynamic score components. Populated by ipcr-thermo NN modes.
 	Thermo *ThermoDetails `json:"thermo,omitempty"`
 

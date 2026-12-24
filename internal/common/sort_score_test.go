@@ -2,6 +2,7 @@ package common
 
 import (
 	"ipcr-core/engine"
+	"strings"
 	"testing"
 )
 
@@ -21,20 +22,18 @@ func TestSortProductsByScore(t *testing.T) {
 	}
 }
 
-func TestSortProductsTotalOrderUsesSourceAndGlobalChunkCoords(t *testing.T) {
+func TestSortProductsTotalOrderTreatsRangeLikeIDsAsNames(t *testing.T) {
 	ps := []engine.Product{
 		{SourceFile: "b.fa", SequenceID: "s", Start: 0, End: 8, Length: 8, Type: "forward", ExperimentID: "x"},
 		{SourceFile: "a.fa", SequenceID: "s:10-20", Start: 2, End: 8, Length: 6, Type: "forward", ExperimentID: "x"},
-		{SourceFile: "a.fa", SequenceID: "s", Start: 4, End: 10, Length: 6, Type: "forward", ExperimentID: "x"},
+		{SourceFile: "a.fa", SequenceID: "s", Start: 40, End: 46, Length: 6, Type: "forward", ExperimentID: "x"},
 	}
 	SortProducts(ps)
-	if ps[0].SourceFile != "a.fa" || ps[0].SequenceID != "s" || ps[0].Start != 4 {
-		t.Fatalf("expected a.fa global start 4 first, got %+v", ps[0])
+	got := make([]string, 0, len(ps))
+	for _, p := range ps {
+		got = append(got, p.SourceFile+"/"+p.SequenceID)
 	}
-	if ps[1].SourceFile != "a.fa" || ps[1].SequenceID != "s:10-20" {
-		t.Fatalf("expected chunked a.fa product second by global start, got %+v", ps[1])
-	}
-	if ps[2].SourceFile != "b.fa" {
-		t.Fatalf("expected b.fa product last, got %+v", ps[2])
+	if want := "a.fa/s a.fa/s:10-20 b.fa/s"; strings.Join(got, " ") != want {
+		t.Fatalf("got %v, want %s", got, want)
 	}
 }

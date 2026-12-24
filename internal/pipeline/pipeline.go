@@ -3,10 +3,10 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"ipcr-core/engine"
 	"ipcr-core/fasta"
 	"ipcr-core/primer"
-	"ipcr/internal/common"
 	"ipcr/internal/runutil"
 	"sync"
 )
@@ -25,6 +25,7 @@ type Config struct {
 // deduplicate cross-chunk duplicates.
 type Key struct {
 	Base, File string
+	Record     int // record number within File; IDs may repeat
 	Start, End int
 	Type, Exp  string
 }
@@ -41,13 +42,21 @@ func ForEachProduct(
 	if cfg.Threads < 1 {
 		cfg.Threads = 1
 	}
+	// Stop scanning as soon as the consumer fails.
+	parent := ctx
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 
 	type job struct {
 		rec        fasta.Record
 		sourceFile string
 	}
+	type result struct {
+		product engine.Product
+		record  int
+	}
 	jobs := make(chan job, cfg.Threads*2)
-	results := make(chan engine.Product, cfg.Threads*2)
+	results := make(chan result, cfg.Threads*2)
 
 	compiledSim, useCompiled := sim.(CompiledSimulator)
 	scratchCompiledSim, useScratchCompiled := sim.(ScratchCompiledSimulator)
@@ -79,16 +88,14 @@ func ForEachProduct(
 
 					sendProduct := func(p engine.Product) error {
 						if cfg.NeedSeq {
-							if cfg.Circular && p.Start > p.End {
-								seqBytes := j.rec.Seq
-								p.Seq = string(seqBytes[p.Start:]) + string(seqBytes[:p.End])
-							} else {
-								p.Seq = string(j.rec.Seq[p.Start:p.End])
-							}
+							p.Seq = engine.ProductSequence(j.rec.Seq, p)
 						}
 						p.SourceFile = j.sourceFile
+						// Report record coordinates so --chunk-size never shows in output.
+						p.Start += j.rec.Offset
+						p.End += j.rec.Offset
 						select {
-						case results <- p:
+						case results <- result{p, j.rec.Index}:
 							return nil
 						case <-ctx.Done():
 							return ctx.Err()
@@ -126,41 +133,32 @@ func ForEachProduct(
 
 	// Collector + bounded deduper (LRU)
 	var (
-		cerr error
+		cerr error // owned by the collector until cwg.Wait returns
 		cwg  sync.WaitGroup
 		seen = runutil.NewLRUSet[Key](cfg.DedupCap) // NEW (defaulting inside NewLRUSet if <=0)
 	)
 	cwg.Add(1)
 	go func() {
 		defer cwg.Done()
-		for p := range results {
+		for r := range results {
 			if cerr != nil {
 				continue
 			}
-			base, off, ok := common.SplitChunkSuffix(p.SequenceID)
-			if !ok {
-				base = p.SequenceID
-				off = 0
-			}
-			gs, ge := p.Start+off, p.End+off
-			k := Key{Base: base, File: p.SourceFile, Start: gs, End: ge, Type: p.Type, Exp: p.ExperimentID}
+			p := r.product
+			k := Key{Base: p.SequenceID, File: p.SourceFile, Record: r.record, Start: p.Start, End: p.End, Type: p.Type, Exp: p.ExperimentID}
 			if seen.Add(k) { // already seen recently
 				continue
 			}
-			// Present chunked results in reference-global coordinates so --chunk-size does not
-			// change the external coordinate system or sorted order.
-			if ok {
-				p.SequenceID = base
-				p.Start = gs
-				p.End = ge
-			}
-			if err := visit(p); err != nil && cerr == nil {
+			if err := visit(p); err != nil {
 				cerr = err
+				cancel()
 			}
 		}
 	}()
 
-	// Feed work
+	// Feed work. An unreadable file is reported at the end but does not affect
+	// results from the other files.
+	var inputErrs []error
 feed:
 	for _, fa := range seqFiles {
 		err := fasta.StreamChunksPathCtx(ctx, fa, cfg.ChunkSize, cfg.Overlap, func(rec fasta.Record) error {
@@ -175,10 +173,7 @@ feed:
 			if ctx.Err() != nil {
 				break feed
 			}
-			if cerr == nil {
-				cerr = err
-			}
-			continue
+			inputErrs = append(inputErrs, err)
 		}
 	}
 
@@ -187,8 +182,11 @@ feed:
 	close(results)
 	cwg.Wait()
 
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := parent.Err(); err != nil {
+		return err
 	}
-	return cerr
+	if cerr != nil {
+		return cerr
+	}
+	return errors.Join(inputErrs...)
 }

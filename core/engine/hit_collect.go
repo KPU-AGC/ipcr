@@ -74,10 +74,21 @@ type matchCollector struct {
 	matches []primer.Match
 	starts  []int
 	visited map[int]struct{}
+	base    int // matches stored before the current pass; HitCap applies per pass
+}
+
+// beginPass gives the next scanning pass its own HitCap allowance.
+func (c *matchCollector) beginPass() { c.base = len(c.matches) }
+
+// keepLeftmost keeps the n matches with the smallest positions.
+func (c *matchCollector) keepLeftmost(n int) {
+	if len(c.matches) > n {
+		c.matches = sortMatchesByPos(c.matches)[:n]
+	}
 }
 
 func (c *matchCollector) addVerified(seq []byte, start int, pat []byte, maxMM, leftTW, rightTW, hitCap int) {
-	if hitCap > 0 && len(c.matches) >= hitCap {
+	if hitCap > 0 && len(c.matches)-c.base >= hitCap {
 		return
 	}
 	if c.seenStart(start) {
@@ -135,7 +146,22 @@ type perPairCollectors struct {
 	revB matchCollector
 }
 
+func (c *perPairCollectors) beginPass() {
+	c.fwdA.beginPass()
+	c.fwdB.beginPass()
+	c.revA.beginPass()
+	c.revB.beginPass()
+}
+
+func (c *perPairCollectors) keepLeftmost(n int) {
+	c.fwdA.keepLeftmost(n)
+	c.fwdB.keepLeftmost(n)
+	c.revA.keepLeftmost(n)
+	c.revB.keepLeftmost(n)
+}
+
 func (c *matchCollector) reset() {
+	c.base = 0
 	if cap(c.matches) > matchCollectorSliceShrinkCap {
 		c.matches = nil
 	} else {

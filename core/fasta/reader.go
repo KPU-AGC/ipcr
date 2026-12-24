@@ -7,8 +7,10 @@ import (
 
 // Record represents a parsed FASTA sequence (or a chunk of one).
 type Record struct {
-	ID  string
-	Seq []byte
+	ID     string // record name from the header, never altered by chunking
+	Seq    []byte
+	Offset int // 0-based start of Seq within the record; 0 unless chunked
+	Index  int // 0-based record number within the file
 }
 
 // StreamChunksCtxPath is the ctx-aware channel wrapper around StreamChunksPathCtx.

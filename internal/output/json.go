@@ -9,7 +9,7 @@ import (
 )
 
 // ToAPIProduct converts a domain Product to the stable wire schema (v1).
-// Score is attached conditionally via applyScoreToAPI (build-tagged).
+// Score is attached only to scored products.
 func ToAPIProduct(p engine.Product) api.ProductV1 {
 	v := api.ProductV1{
 		ExperimentID:   p.ExperimentID,
@@ -65,8 +65,9 @@ func ToAPIProduct(p engine.Product) api.ProductV1 {
 			PanelCrossDimerCount:    p.Thermo.PanelCrossDimerCount,
 		}
 	}
-	// Conditionally attach Score (thermo-only).
-	applyScoreToAPI(&v, p)
+	if p.Scored {
+		v.Score = &p.Score
+	}
 	return v
 }
 

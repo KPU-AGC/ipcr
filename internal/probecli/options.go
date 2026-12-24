@@ -98,6 +98,9 @@ func ParseArgs(fs *flag.FlagSet, argv []string) (Options, error) {
 	if o.Probe == "" {
 		return o, fmt.Errorf("--probe is required")
 	}
+	if o.ProbeMaxMM < 0 {
+		return o, fmt.Errorf("--probe-max-mm must be ≥ 0")
+	}
 	probeSeq, err := oligo.Validate(o.Probe)
 	if err != nil {
 		return o, fmt.Errorf("--probe: %w", err)

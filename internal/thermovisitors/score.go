@@ -79,6 +79,11 @@ type Score struct {
 	BindWeight     float64
 	BandMassWeight float64
 
+	// ExplicitProfile uses ExtAlpha through BandMassWeight exactly as given.
+	// When false, zero values select the defaults, so a caller that means zero
+	// (for example the CLI's --ext-weight 0) must set this.
+	ExplicitProfile bool
+
 	ProbeSeq        string
 	ProbeName       string
 	ProbeMaxMM      int
@@ -138,7 +143,7 @@ func (v Score) iupacThermoMaxExpansions() int {
 }
 
 func (v Score) extAlpha() float64 {
-	if v.ExtAlpha == 0 {
+	if v.ExtAlpha == 0 && !v.ExplicitProfile {
 		return 0.45
 	}
 	if v.ExtAlpha < 0 {
@@ -148,21 +153,21 @@ func (v Score) extAlpha() float64 {
 }
 
 func (v Score) extWeight() float64 {
-	if v.ExtWeight == 0 {
+	if v.ExtWeight == 0 && !v.ExplicitProfile {
 		return 1
 	}
 	return v.ExtWeight
 }
 
 func (v Score) lenKneeBP() int {
-	if v.LenKneeBP <= 0 {
+	if v.LenKneeBP <= 0 && !v.ExplicitProfile {
 		return 550
 	}
 	return v.LenKneeBP
 }
 
 func (v Score) lenSteep() float64 {
-	if v.LenSteep == 0 {
+	if v.LenSteep == 0 && !v.ExplicitProfile {
 		return 0.003
 	}
 	if v.LenSteep < 0 {
@@ -172,7 +177,7 @@ func (v Score) lenSteep() float64 {
 }
 
 func (v Score) lenMaxPenC() float64 {
-	if v.LenMaxPenC == 0 {
+	if v.LenMaxPenC == 0 && !v.ExplicitProfile {
 		return 10
 	}
 	if v.LenMaxPenC < 0 {
@@ -182,14 +187,14 @@ func (v Score) lenMaxPenC() float64 {
 }
 
 func (v Score) bindWeight() float64 {
-	if v.BindWeight == 0 {
+	if v.BindWeight == 0 && !v.ExplicitProfile {
 		return 1
 	}
 	return v.BindWeight
 }
 
 func (v Score) bandMassWeight() float64 {
-	if v.BandMassWeight == 0 {
+	if v.BandMassWeight == 0 && !v.ExplicitProfile {
 		return defaultBandMassWeightC
 	}
 	return v.BandMassWeight
@@ -788,9 +793,23 @@ func (v Score) primerPairVariants(p engine.Product) ([]primerPairVariant, bool, 
 		return nil, false, fmt.Errorf("reverse primer IUPAC expansion: %w", err)
 	}
 	out := make([]primerPairVariant, 0, minInt(maxExp, len(fwdExp)*len(revExp)))
-	capped := fwdCapped || revCapped
+	capped := fwdCapped || revCapped || len(fwdExp)*len(revExp) > maxExp
+
+	// A capped expansion keeps the alphabetically first variants. Always include
+	// the pair that fits this product, or every scored variant may be mismatched.
+	var matched primerPairVariant
+	if capped && len(p.Seq) >= len(p.FwdPrimer) && len(p.Seq) >= len(p.RevPrimer) {
+		matched = primerPairVariant{
+			Fwd: siteMatchedVariant(p.FwdPrimer, comp5to3(strings.ToUpper(p.Seq[:len(p.FwdPrimer)]))),
+			Rev: siteMatchedVariant(p.RevPrimer, rev(strings.ToUpper(p.Seq[len(p.Seq)-len(p.RevPrimer):]))),
+		}
+		out = append(out, matched)
+	}
 	for _, f := range fwdExp {
 		for _, r := range revExp {
+			if capped && f == matched.Fwd && r == matched.Rev {
+				continue
+			}
 			if len(out) >= maxExp {
 				return out, true, nil
 			}
@@ -798,6 +817,26 @@ func (v Score) primerPairVariants(p engine.Product) ([]primerPairVariant, bool, 
 		}
 	}
 	return out, capped, nil
+}
+
+// siteMatchedVariant picks, at each degenerate position, the allowed base that
+// pairs with the primer-aligned 3'→5' target, or the first allowed base.
+func siteMatchedVariant(primer, target3to5 string) string {
+	out := make([]byte, 0, len(primer))
+	for i := 0; i < len(primer); i++ {
+		bases, _, err := thermo.ExpandIUPAC(primer[i:i+1], 0)
+		if err != nil {
+			return ""
+		}
+		pick := bases[0][0]
+		for _, b := range bases {
+			if wcACGT(b[0], target3to5[i]) {
+				pick = b[0]
+			}
+		}
+		out = append(out, pick)
+	}
+	return string(out)
 }
 
 func minInt(a, b int) int {
@@ -993,10 +1032,6 @@ func (v Score) visitNNDuplexV1(p engine.Product) (bool, engine.Product, error) {
 	return v.visitNNWithIUPAC(p, v.visitNNDuplexV1Strict)
 }
 
-func structureFromResult(src thermo.StructureResult, penaltyC float64) *engine.ThermoStructure {
-	return structureFromResultWithLabels(src, penaltyC, "", "")
-}
-
 func structureFromResultWithLabels(src thermo.StructureResult, penaltyC float64, queryA, queryB string) *engine.ThermoStructure {
 	if src.StemLen == 0 {
 		return nil
@@ -1038,33 +1073,30 @@ func structureFromResultWithLabels(src thermo.StructureResult, penaltyC float64,
 	}
 }
 
-func structureCompetitionPenaltyC(src thermo.StructureResult, binding engine.ThermoEndpoint) float64 {
+// structureCompetitionPenaltyC converts a primer structure into a °C penalty on
+// binding. At equilibrium, a structure with free energy G ties up primer worth
+// RT·ln(1 + e^(-G/RT)): about nothing while it is unstable (G > 0) and about -G
+// once it is stable. Dimers with an anchored 3' end can also be extended, so they
+// count as 1 kcal/mol (one end) or 2 kcal/mol (both ends) more stable.
+func structureCompetitionPenaltyC(src thermo.StructureResult, binding engine.ThermoEndpoint, annealC float64) float64 {
 	if src.StemLen == 0 || math.IsNaN(src.DeltaGAtAnnealKcal) || math.IsInf(src.DeltaGAtAnnealKcal, 0) {
 		return 0
 	}
-	// Positive when the structure is close enough to compete with the relevant
-	// primer-template endpoint at annealing temperature. 3' anchored dimers get a
-	// larger competition window because they can seed extension.
-	windowKcal := 1.0
-	if src.Kind != thermo.StructureHairpin && src.ThreePrimeAnchored {
-		windowKcal = 2.0
+	dg := src.DeltaGAtAnnealKcal
+	switch {
+	case src.BothThreePrimeAnchor:
+		dg -= 2
+	case src.Kind != thermo.StructureHairpin && src.ThreePrimeAnchored:
+		dg--
 	}
-	if src.BothThreePrimeAnchor {
-		windowKcal = 3.0
-	}
-	competitiveKcal := binding.DeltaGAtAnnealKcal - src.DeltaGAtAnnealKcal + windowKcal
-	if competitiveKcal <= 0 {
+	rt := thermo.Rcal / 1000 * (annealC + 273.15)
+	if rt <= 0 {
 		return 0
 	}
-	denom := absFiniteOrFallback(binding.EffectiveDenomCalK, 200.0)
-	penalty := competitiveKcal * 1000.0 / denom
-	if math.IsNaN(penalty) || math.IsInf(penalty, 0) || penalty < 0 {
-		return 0
-	}
-	if penalty > 30 {
-		return 30
-	}
-	return penalty
+	// Overflow-safe form of RT·ln(1 + e^(-dg/RT)).
+	costKcal := math.Max(0, -dg) + rt*math.Log1p(math.Exp(-math.Abs(dg)/rt))
+	penalty := costKcal * 1000.0 / absFiniteOrFallback(binding.EffectiveDenomCalK, 200.0)
+	return math.Min(penalty, 30)
 }
 
 func chooseWorseStructure(cur, cand *engine.ThermoStructure) *engine.ThermoStructure {
@@ -1157,7 +1189,7 @@ func (v Score) bestPanelCrossDimer(fwdPrimer, revPrimer string, fwd, revEnd engi
 			if err != nil || !ok {
 				continue
 			}
-			pen := structureCompetitionPenaltyC(res, q.Binding)
+			pen := structureCompetitionPenaltyC(res, q.Binding, cond.AnnealC)
 			if pen <= 0 {
 				continue
 			}
@@ -1194,12 +1226,12 @@ func (v Score) visitNNStructureV1Strict(p engine.Product) (bool, engine.Product,
 	totalPenalty := 0.0
 	if v.StructHairpin {
 		if hp, ok, err := thermo.BestHairpinPartition(f, thermo.DefaultStructureOptions(cond)); err == nil && ok {
-			pen := structureCompetitionPenaltyC(hp, fwd)
+			pen := structureCompetitionPenaltyC(hp, fwd, cond.AnnealC)
 			details.WorstHairpin = chooseWorseStructure(details.WorstHairpin, structureFromResultWithLabels(hp, pen, "fwd", "fwd"))
 			totalPenalty += pen
 		}
 		if hp, ok, err := thermo.BestHairpinPartition(r, thermo.DefaultStructureOptions(cond)); err == nil && ok {
-			pen := structureCompetitionPenaltyC(hp, revEnd)
+			pen := structureCompetitionPenaltyC(hp, revEnd, cond.AnnealC)
 			details.WorstHairpin = chooseWorseStructure(details.WorstHairpin, structureFromResultWithLabels(hp, pen, "rev", "rev"))
 			totalPenalty += pen
 		}
@@ -1207,17 +1239,17 @@ func (v Score) visitNNStructureV1Strict(p engine.Product) (bool, engine.Product,
 
 	if v.StructDimer {
 		if sd, ok, err := thermo.BestSelfDimerPartition(f, thermo.DefaultStructureOptions(cond)); err == nil && ok {
-			pen := structureCompetitionPenaltyC(sd, fwd)
+			pen := structureCompetitionPenaltyC(sd, fwd, cond.AnnealC)
 			details.WorstSelfDimer = chooseWorseStructure(details.WorstSelfDimer, structureFromResultWithLabels(sd, pen, "fwd", "fwd"))
 			totalPenalty += pen
 		}
 		if sd, ok, err := thermo.BestSelfDimerPartition(r, thermo.DefaultStructureOptions(cond)); err == nil && ok {
-			pen := structureCompetitionPenaltyC(sd, revEnd)
+			pen := structureCompetitionPenaltyC(sd, revEnd, cond.AnnealC)
 			details.WorstSelfDimer = chooseWorseStructure(details.WorstSelfDimer, structureFromResultWithLabels(sd, pen, "rev", "rev"))
 			totalPenalty += pen
 		}
 		if xd, ok, err := thermo.BestCrossDimerPartition(f, r, thermo.DefaultStructureOptions(cond)); err == nil && ok {
-			pen := math.Max(structureCompetitionPenaltyC(xd, fwd), structureCompetitionPenaltyC(xd, revEnd))
+			pen := math.Max(structureCompetitionPenaltyC(xd, fwd, cond.AnnealC), structureCompetitionPenaltyC(xd, revEnd, cond.AnnealC))
 			details.CrossDimer = chooseWorseStructure(details.CrossDimer, structureFromResultWithLabels(xd, pen, "fwd", "rev"))
 			totalPenalty += pen
 		}
@@ -1363,15 +1395,16 @@ func meanProbeDetails(base engine.ProbeThermoDetails, scored []scoredProbeVarian
 	base.MismatchDeltaGKcal /= n
 	base.TerminalMismatchPenaltyC /= n
 	base.TerminalMismatchDeltaGKcal /= n
-	if base.MismatchFallbackCount > 0 {
+	switch {
+	case base.MismatchFallbackCount > 0:
 		base.MismatchPolicy = thermo.MismatchPolicyImperfectHeuristicFallback
-	} else if base.MismatchTripletCount > 0 {
+	case base.MismatchTripletCount > 0:
 		base.MismatchPolicy = thermo.MismatchPolicyImperfectTriplet
-	} else if base.MismatchCuratedPairCount > 0 {
+	case base.MismatchCuratedPairCount > 0:
 		base.MismatchPolicy = thermo.MismatchPolicyImperfectCuratedPair
-	} else if base.MismatchCount > 0 {
+	case base.MismatchCount > 0:
 		base.MismatchPolicy = thermo.MismatchPolicyImperfectV1
-	} else {
+	default:
 		base.MismatchPolicy = thermo.MismatchPolicyPerfect
 	}
 	return base
@@ -1491,9 +1524,14 @@ func (v Score) applyProbeThermo(p engine.Product) (bool, engine.Product, error) 
 }
 
 // Visit implements the appcore visitor for ipcr-thermo.
-// It computes a small penalty for the forward end (and conservatively for the reverse end),
-// then sets Score = -penalty so that higher is better.
+// It dispatches to the selected thermo model; higher scores are better.
 func (v Score) Visit(p engine.Product) (bool, engine.Product, error) {
+	ok, out, err := v.visit(p)
+	out.Scored = ok && err == nil
+	return ok, out, err
+}
+
+func (v Score) visit(p engine.Product) (bool, engine.Product, error) {
 	mode := v.Model
 	if mode == "" {
 		mode = thermomodel.Default()
@@ -1536,13 +1574,13 @@ func (v Score) visitLegacyHeuristic(p engine.Product) (bool, engine.Product, err
 		pen += alignPenaltyC_contextualD_ss(f, t3, v.AllowIndels, denomF, ssOn)
 	}
 
-	// Reverse end (conservative: compare primer vs complement of rightmost |R| bases)
+	// Reverse end. The rightmost |R| bases are top strand 5'→3', and that strand is
+	// the reverse primer's template, so reversing it gives the aligned 3'→5' target.
 	if r := toUpperACGT(p.RevPrimer); r != "" && len(p.Seq) >= len(r) {
 		if v.UseAutoDenom {
 			denomR = v.denomForPrimer(r)
 		}
-		right := p.Seq[len(p.Seq)-len(r):]
-		t3 := comp5to3(right)
+		t3 := rev(p.Seq[len(p.Seq)-len(r):])
 		pen += alignPenaltyC_contextualD_ss(r, t3, v.AllowIndels, denomR, ssOn)
 	}
 

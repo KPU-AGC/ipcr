@@ -245,14 +245,27 @@ func stemThermo(kind, top5to3, target3to5 string, cond Conditions, loopLen int) 
 	if kind == StructureHairpin {
 		denom = res.DS_Na
 	}
+	dh := res.DH_kcal
 	loopPenalty := 0.0
 	if kind == StructureHairpin {
+		// Tm() describes two separate strands, so its sums include bimolecular
+		// initiation and, for palindromic stems, the symmetry correction. Neither
+		// applies to a unimolecular hairpin: the loop term is its initiation cost.
+		dh -= initDH
+		denom -= initDS
+		if isSelfCompl(top5to3) {
+			dh -= symmDH
+			denom -= symmDS
+		}
+		// Loop closure is entropic (ΔH° = 0), so the tabulated ΔG°37 is carried
+		// as an entropy and scales with temperature.
 		loopPenalty = hairpinLoopPenaltyKcal(loopLen)
+		denom -= loopPenalty * 1000.0 / 310.15
 	}
-	dg := res.DH_kcal - (cond.AnnealC+273.15)*denom/1000.0 + loopPenalty
+	dg := dh - (cond.AnnealC+273.15)*denom/1000.0
 	tmC := res.TmC
 	if kind == StructureHairpin && denom != 0 {
-		tmC = ((res.DH_kcal + loopPenalty) * 1000.0 / denom) - 273.15
+		tmC = dh*1000.0/denom - 273.15
 	}
 	return StructureResult{
 		Kind:               kind,
@@ -430,7 +443,7 @@ func gappedStemThermo(kind, top, target3 string, cand gappedStemCandidate, cond 
 	res.SegmentCount = 2
 	res.LoopLen = loopLen
 
-	gapPenalty := structureGapPenaltyKcal(cand.gapA, cand.gapB)
+	gapPenalty := structureGapPenaltyKcal(top, target3, cand, cond)
 	danglingAdjustment := structureDanglingAdjustmentKcal(top, target3, cand)
 	if cand.gapA > 0 && cand.gapB > 0 {
 		res.InternalLoopCount = 1
@@ -451,16 +464,41 @@ func gappedStemThermo(kind, top, target3 string, cand gappedStemCandidate, cond 
 	return res, nil
 }
 
-func structureGapPenaltyKcal(gapA, gapB int) float64 {
-	gapTotal := gapA + gapB
-	if gapTotal <= 0 {
+// structureGapPenaltyKcal returns the free-energy cost of interrupting a stem,
+// relative to the uninterrupted stem that gappedStemThermo scores first. That
+// stem includes the stack across the gap. Only a single-base bulge keeps this
+// stack, so every other interruption also gives it back.
+func structureGapPenaltyKcal(top, target3 string, cand gappedStemCandidate, cond Conditions) float64 {
+	gapA, gapB := cand.gapA, cand.gapB
+	total := gapA + gapB
+	if total <= 0 {
 		return 0
 	}
-	if gapA > 0 && gapB > 0 {
-		asymmetry := math.Abs(float64(gapA - gapB))
-		return 1.4 + 0.35*math.Log(float64(gapTotal+1)) + 0.25*asymmetry
+	if total == 1 {
+		return loopInitiationKcal(bulgeLoopInitiation, 1)
 	}
-	return 0.8 + 0.45*math.Log(float64(gapTotal+1))
+	a1 := cand.aStart + cand.stem1 - 1
+	b1 := cand.bStart + cand.stem1 - 1
+	a2, b2 := a1+gapA+1, b1+gapB+1
+	lostStack := 0.0
+	if prm, ok := stackParams(top[a1], top[a2]); ok {
+		// Same temperature and entropy salt correction as the stem it came from.
+		cond = cond.WithDefaults()
+		ds := prm.DS + 0.368*math.Log(positiveSalt(cond.EffectiveNaM()))
+		lostStack = -(prm.DH - (cond.AnnealC+273.15)*ds/1000.0)
+	}
+	if gapA == 0 || gapB == 0 {
+		return loopInitiationKcal(bulgeLoopInitiation, total) + lostStack
+	}
+	if gapA == 1 && gapB == 1 {
+		// A 1x1 internal loop is a single mismatch with its own measured terms.
+		key := MismatchKey{P5: top[a1], P: top[a1+1], P3: top[a2], T5: target3[b1], T: target3[b1+1], T3: target3[b2]}
+		if param, ok := curatedMismatchTripletsByKey[key]; ok {
+			return param.DeltaG37kcal + lostStack
+		}
+	}
+	asymmetry := math.Abs(float64(gapA - gapB))
+	return loopInitiationKcal(internalLoopInitiation, total) + 0.3*asymmetry + lostStack
 }
 
 func structureDanglingAdjustmentKcal(top, target3 string, cand gappedStemCandidate) float64 {
@@ -561,7 +599,60 @@ func hairpinLoopPenaltyKcal(loopLen int) float64 {
 	if loopLen <= 0 {
 		return math.Inf(1)
 	}
-	return 3.0 + 0.2*math.Log(float64(loopLen))
+	return loopInitiationKcal(hairpinLoopInitiation, loopLen)
+}
+
+// loopInitiation holds one ΔG°37 loop-initiation increment (kcal/mol, 1 M NaCl).
+type loopInitiation struct {
+	n  int
+	dg float64
+}
+
+// SantaLucia & Hicks (2004), Table 4. Sizes missing from the table are
+// interpolated; larger loops use Jacobson-Stockmayer extrapolation.
+var (
+	hairpinLoopInitiation = []loopInitiation{
+		{3, 3.5}, {4, 3.5}, {5, 3.3}, {6, 4.0}, {7, 4.2}, {8, 4.3}, {9, 4.5}, {10, 4.6},
+		{12, 5.0}, {14, 5.1}, {16, 5.3}, {18, 5.5}, {20, 5.7}, {25, 6.1}, {30, 6.3},
+	}
+	internalLoopInitiation = []loopInitiation{
+		{3, 3.2}, {4, 3.6}, {5, 4.0}, {6, 4.4}, {7, 4.6}, {8, 4.8}, {9, 4.9}, {10, 4.9},
+		{12, 5.2}, {14, 5.4}, {16, 5.6}, {18, 5.8}, {20, 5.9}, {25, 6.3}, {30, 6.6},
+	}
+	bulgeLoopInitiation = []loopInitiation{
+		{1, 4.0}, {2, 2.9}, {3, 3.2}, {4, 3.3}, {5, 3.5}, {6, 3.7}, {7, 3.9}, {8, 4.1},
+		{9, 4.3}, {10, 4.5}, {12, 4.8}, {14, 5.0}, {16, 5.2}, {18, 5.3}, {20, 5.6}, {25, 5.9}, {30, 5.9},
+	}
+)
+
+func loopInitiationKcal(table []loopInitiation, n int) float64 {
+	if n <= table[0].n {
+		return table[0].dg
+	}
+	for i := 1; i < len(table); i++ {
+		if n > table[i].n {
+			continue
+		}
+		lo, hi := table[i-1], table[i]
+		return lo.dg + (hi.dg-lo.dg)*float64(n-lo.n)/float64(hi.n-lo.n)
+	}
+	last := table[len(table)-1]
+	return last.dg + 2.44*Rcal*310.15/1000.0*math.Log(float64(n)/float64(last.n))
+}
+
+// stackParams returns the Watson-Crick nearest-neighbor terms of the top-strand
+// step 5'-ab-3' paired with its complement.
+func stackParams(a, b byte) (NNParams, bool) {
+	top := string([]byte{a, b})
+	bot, ok := compStrict(top)
+	if !ok {
+		return NNParams{}, false
+	}
+	if prm, ok := dimerParams[top+"/"+bot]; ok {
+		return prm, true
+	}
+	prm, ok := dimerParams[reverse2(top)+"/"+reverse2(bot)]
+	return prm, ok
 }
 
 func reverseStructure(s string) string {
@@ -875,10 +966,9 @@ func mergeHairpinDPEnsemble(dst *StructureResult, dp hairpinDPPartitionResult) {
 	dst.DPExpectedPairs = dp.expectedPairs
 	dst.DPMFEDeltaGAtAnnealKcal = dp.mfeDeltaGAtAnnealKcal
 	dst.DPEnsembleDeltaGAtAnnealKcal = dp.ensembleDeltaGAtAnnealKcal
-	if dp.ensembleDeltaGAtAnnealKcal != 0 && dp.ensembleDeltaGAtAnnealKcal < dst.EnsembleDeltaGAtAnnealKcal {
-		dst.EnsembleDeltaGAtAnnealKcal = dp.ensembleDeltaGAtAnnealKcal
-		dst.DeltaGAtAnnealKcal = dp.ensembleDeltaGAtAnnealKcal
-	}
+	// Diagnostics only. The DP uses flat per-pair energies with no stacking or loop
+	// terms, so its ensemble ΔG is far too favorable to be used for scoring. The
+	// candidate ensemble already computed for dst stays authoritative.
 }
 
 func dpZ(cells [][]hairpinDPCell, i, j int) float64 {

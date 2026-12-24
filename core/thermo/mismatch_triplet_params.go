@@ -260,8 +260,13 @@ var CuratedMismatchTriplets = []MismatchTripletParameter{
 	santaLuciaHicksCompiledGaugeTriplet('T', 'T', 'T', 'A', 'T', 'A', 1.37, -2.00, 3.37, "T/T in T/A and T/A flanks"),
 }
 
+// curatedMismatchTripletsByKey indexes the published triplets. Unlike
+// DeltaGTriplet it cannot be changed by user overrides.
+var curatedMismatchTripletsByKey = map[MismatchKey]MismatchTripletParameter{}
+
 func init() {
 	for _, p := range CuratedMismatchTriplets {
+		curatedMismatchTripletsByKey[p.Key] = p
 		DeltaGTriplet[p.Key] = p.DeltaDeltaG37kcal
 		DeltaGTripletSource[p.Key] = p.Source
 		DeltaGTripletParameterSet[p.Key] = p.ParameterSet

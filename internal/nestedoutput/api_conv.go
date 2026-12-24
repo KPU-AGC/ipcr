@@ -1,9 +1,6 @@
 package nestedoutput
 
-import (
-	"ipcr-core/engine"
-	"ipcr/pkg/api"
-)
+import "ipcr/pkg/api"
 
 // ToAPINested converts a NestedProduct into the public wire type.
 func ToAPINested(np NestedProduct) api.NestedProductV1 {
@@ -31,8 +28,9 @@ func ToAPINested(np NestedProduct) api.NestedProductV1 {
 		InnerFwdMM:  np.InnerFwdMM,
 		InnerRevMM:  np.InnerRevMM,
 	}
-	// Conditionally attach score (thermo-only; no-op otherwise).
-	applyScoreToNested(&v, p)
+	if p.Scored {
+		v.Score = &p.Score
+	}
 	return v
 }
 
@@ -44,6 +42,3 @@ func ToAPINestedSlice(list []NestedProduct) []api.NestedProductV1 {
 	}
 	return out
 }
-
-// Make sure we keep a dependency to engine in this file for score gating signatures.
-var _ engine.Product

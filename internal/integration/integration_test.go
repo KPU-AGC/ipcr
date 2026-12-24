@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"ipcr-core/engine"
 	"ipcr/internal/app"
-	"ipcr/internal/common"
 	"ipcr/internal/output"
 	"ipcr/pkg/api"
 	"os"
@@ -98,9 +97,9 @@ func TestTextVsTSVParity(t *testing.T) {
 	}
 }
 
-// ---- helpers for JSON canonicalization (now using common.SplitChunkSuffix) ----
+// ---- helpers for JSON canonicalization ----
 
-// canonicalizeJSON parses the JSON array of v1 products and normalizes chunked coords.
+// canonicalizeJSON parses the JSON array of v1 products into sorted, unique signatures.
 func canonicalizeJSON(js string) ([]string, error) {
 	var prods []api.ProductV1
 	if err := json.Unmarshal([]byte(js), &prods); err != nil {
@@ -108,10 +107,8 @@ func canonicalizeJSON(js string) ([]string, error) {
 	}
 	uniq := make(map[string]struct{}, len(prods))
 	for _, p := range prods {
-		base, off, _ := common.SplitChunkSuffix(p.SequenceID)
-		gs, ge := p.Start+off, p.End+off
 		sig := fmt.Sprintf("%s\t%s\t%d\t%d\t%d\t%s",
-			base, p.ExperimentID, gs, ge, p.Length, p.Type)
+			p.SequenceID, p.ExperimentID, p.Start, p.End, p.Length, p.Type)
 		uniq[sig] = struct{}{}
 	}
 	out := make([]string, 0, len(uniq))
@@ -259,5 +256,33 @@ func TestFASTASourceIDsEndToEnd(t *testing.T) {
 	want := []string{"seqA_amp1", "seqA_amp2", "seqB_amp1"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("ids = %v, want %v\n%s", ids, want, out.String())
+	}
+}
+
+// samtools faidx names extracted regions "chr1:1000-2000". That is the record's
+// own name, not a chunk marker.
+func TestRangeLikeSequenceIDsAreKept(t *testing.T) {
+	fwd, site := "ACGTACGGTCAA", "GCATGGATCCGA"
+	seq := strings.Repeat("T", 50) + fwd + "TTTTT" + site + strings.Repeat("T", 50)
+	fa := write(t, "region.fa", ">chr1:1000-2000\n"+seq+"\n>chr1:1000-2000\n"+seq+"\n")
+	defer func() { _ = os.Remove(fa) }()
+	for _, chunk := range []string{"0", "60"} {
+		var out, errB bytes.Buffer
+		code := app.Run([]string{"--forward", fwd, "--reverse", "TCGGATCCATGC", "--output", "json", "--max-length", "40", "--chunk-size", chunk, fa}, &out, &errB)
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, errB.String())
+		}
+		var got []api.ProductV1
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 { // one per record, even though the names repeat
+			t.Fatalf("chunk %s: got %d products, want 2: %+v", chunk, len(got), got)
+		}
+		for _, p := range got {
+			if p.SequenceID != "chr1:1000-2000" || p.Start != 50 || p.End != 79 {
+				t.Fatalf("chunk %s: %+v", chunk, p)
+			}
+		}
 	}
 }

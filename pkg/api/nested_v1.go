@@ -15,7 +15,7 @@ type NestedProductV1 struct {
 	SourceFile     string `json:"source_file,omitempty"`
 
 	// NEW: outer product score when available
-	Score float64 `json:"score,omitempty"`
+	Score *float64 `json:"score,omitempty"`
 
 	InnerFound  bool   `json:"inner_found"`
 	InnerPairID string `json:"inner_experiment_id,omitempty"`

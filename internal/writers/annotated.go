@@ -4,6 +4,7 @@ package writers
 import (
 	"io"
 	"ipcr/internal/common"
+	"ipcr/internal/jsonlutil"
 	"ipcr/internal/output"
 	"ipcr/internal/pretty"
 	"ipcr/internal/probeoutput"
@@ -52,13 +53,10 @@ func init() {
 			for _, ap := range list {
 				pipe <- ap
 			}
-		} else {
-			for ap := range args.In {
-				pipe <- ap
-			}
+			close(pipe)
+			return <-done
 		}
-		close(pipe)
-		return <-done
+		return jsonlutil.Forward(args.In, pipe, done)
 	})
 
 	// FASTA (stream or buffered+sort)
@@ -122,6 +120,8 @@ func StartAnnotatedWriterWithFastaIDs(out io.Writer, format string, sort, header
 			In:       in,
 		})
 		errCh <- err
+		for range in { // after an early error, keep senders from blocking
+		}
 	}()
 	return in, errCh
 }

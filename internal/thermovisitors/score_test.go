@@ -614,3 +614,53 @@ func TestScore_ProbeThermoBlendPenalizesMissingProbe(t *testing.T) {
 		t.Fatalf("expected negative probe score contribution, got %+v", got.Thermo)
 	}
 }
+
+func TestScore_LegacyPerfectProductHasNoPenalty(t *testing.T) {
+	v := Score{Model: thermomodel.LegacyHeuristic}
+	fwd, revPrimer := "AGCTTGACCATGGTCCATCA", "GGATCCTTAGCAGTCGATTC"
+	perfect := engine.Product{FwdPrimer: fwd, RevPrimer: revPrimer, Seq: fwd + "ACGTACGT" + "GAATCGACTGCTAAGGATCC"}
+	if _, got, err := v.Visit(perfect); err != nil || got.Score != 0 {
+		t.Fatalf("perfect product: score=%g err=%v, want 0", got.Score, err)
+	}
+	// Mismatch under the reverse primer's 3' base.
+	mismatched := perfect
+	mismatched.Seq = fwd + "ACGTACGT" + "CAATCGACTGCTAAGGATCC"
+	if _, got, err := v.Visit(mismatched); err != nil || got.Score >= 0 {
+		t.Fatalf("reverse mismatch: score=%g err=%v, want < 0", got.Score, err)
+	}
+}
+
+func TestStructureCompetitionPenaltyFollowsStability(t *testing.T) {
+	binding := engine.ThermoEndpoint{EffectiveDenomCalK: 450, DeltaGAtAnnealKcal: 6}
+	hairpin := func(dg float64) float64 {
+		return structureCompetitionPenaltyC(thermo.StructureResult{Kind: thermo.StructureHairpin, StemLen: 5, DeltaGAtAnnealKcal: dg}, binding, 60)
+	}
+	// An unfolded hairpin costs almost nothing, however weakly the primer binds.
+	if got := hairpin(1.84); got > 0.2 {
+		t.Fatalf("unstable hairpin penalty = %.2f °C", got)
+	}
+	// A stable one costs about its own free energy.
+	if got, want := hairpin(-4), 4*1000.0/450; got < want || got > want+0.1 {
+		t.Fatalf("stable hairpin penalty = %.2f °C, want about %.2f", got, want)
+	}
+}
+
+func TestCappedIUPACExpansionKeepsTheMatchingVariant(t *testing.T) {
+	site, revPrimer := "TGTGTGGATCCTGGCTCAGT", "GGATCCTTAGCAGTCGATTC"
+	amp := site + "ACGTACGTAA" + "GAATCGACTGCTAAGGATCC"
+	score := func(fwd string) engine.Product {
+		v := Score{Model: thermomodel.NNDuplexV1, IUPACThermoPolicy: "best", IUPACThermoMaxExpansions: 8}
+		_, got, err := v.Visit(engine.Product{FwdPrimer: fwd, RevPrimer: revPrimer, Seq: amp, Length: len(amp)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	degenerate, exact := score("NNNNNN"+site[6:]), score(site)
+	if degenerate.Score < exact.Score-1e-9 {
+		t.Fatalf("capped best score %.2f is below the matching variant's %.2f", degenerate.Score, exact.Score)
+	}
+	if !degenerate.Thermo.IUPACExpansionCapped || degenerate.Thermo.IUPACExpansionCount > 8 {
+		t.Fatalf("cap metadata: %+v", degenerate.Thermo)
+	}
+}

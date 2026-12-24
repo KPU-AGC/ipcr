@@ -14,7 +14,7 @@ func (e *Engine) SimulateBatchBruteForce(seqID string, seq []byte, pairs []prime
 	}
 
 	per := make([]perPair, len(pairs))
-	hc := e.cfg.HitCap
+	scan := e.scanTemplate(seq, maxPrimerLen(pairs))
 	tw := e.cfg.TerminalWindow
 
 	for i := range pairs {
@@ -23,10 +23,10 @@ func (e *Engine) SimulateBatchBruteForce(seqID string, seq []byte, pairs []prime
 		rcA := primer.RevComp(fwdA)
 		rcB := primer.RevComp(fwdB)
 
-		per[i].fwdA = primer.FindMatches(seq, fwdA, e.cfg.MaxMM, hc, tw)
-		per[i].fwdB = primer.FindMatches(seq, fwdB, e.cfg.MaxMM, hc, tw)
-		per[i].revA = filterLeftTW(primer.FindMatches(seq, rcA, e.cfg.MaxMM, hc, 0), tw)
-		per[i].revB = filterLeftTW(primer.FindMatches(seq, rcB, e.cfg.MaxMM, hc, 0), tw)
+		per[i].fwdA = e.fullScan(scan, len(seq), fwdA, 0, tw)
+		per[i].fwdB = e.fullScan(scan, len(seq), fwdB, 0, tw)
+		per[i].revA = e.fullScan(scan, len(seq), rcA, tw, 0)
+		per[i].revB = e.fullScan(scan, len(seq), rcB, tw, 0)
 	}
 
 	var out []Product

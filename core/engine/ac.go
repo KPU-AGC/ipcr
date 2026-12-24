@@ -204,7 +204,7 @@ func verifyAt(seq []byte, pos int, pat []byte, maxMM, leftTW, rightTW int) (prim
 			}
 			mm++
 			mIdx = append(mIdx, j)
-			if maxMM >= 0 && mm > maxMM {
+			if mm > maxMM {
 				return primer.Match{}, false
 			}
 		}

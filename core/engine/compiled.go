@@ -182,34 +182,35 @@ func (e *Engine) ForEachCompiledProduct(seqID string, seq []byte, cp *CompiledPa
 	tw := cfg.TerminalWindow
 	hitCap := cfg.HitCap
 
-	// HitCap truncation is order-sensitive in primer.FindMatches. With non-ACGT
-	// reset bytes, the AC pass plus halo pass can observe valid starts in a
-	// different order, so preserve capped semantics by using the full scanner in
-	// that uncommon mode. Unlimited-hit mismatch scans use local halos instead.
+	n := len(seq)
+	scan := run.scanTemplate(seq, maxPrimerLen(cp.Pairs))
 	hasResetByte := maxMM > 0 && sequenceHasAutomatonReset(seq)
-	forceFallback := hasResetByte && hitCap > 0
 
 	addHit := func(pairIdx int, which byte, start int) {
 		if pairIdx < 0 || pairIdx >= len(cp.Pairs) {
 			return
 		}
 
+		if start >= n {
+			return // repeat of a site already seen before the circular extension
+		}
+
 		switch which {
 		case 'A':
-			collectors[pairIdx].fwdA.addVerified(seq, start, cp.fwdASeq(pairIdx), maxMM, 0, tw, hitCap)
+			collectors[pairIdx].fwdA.addVerified(scan, start, cp.fwdASeq(pairIdx), maxMM, 0, tw, hitCap)
 		case 'B':
-			collectors[pairIdx].fwdB.addVerified(seq, start, cp.fwdBSeq(pairIdx), maxMM, 0, tw, hitCap)
+			collectors[pairIdx].fwdB.addVerified(scan, start, cp.fwdBSeq(pairIdx), maxMM, 0, tw, hitCap)
 		case 'a':
-			collectors[pairIdx].revA.addVerified(seq, start, cp.rcASeq(pairIdx), maxMM, tw, 0, hitCap)
+			collectors[pairIdx].revA.addVerified(scan, start, cp.rcASeq(pairIdx), maxMM, tw, 0, hitCap)
 		case 'b':
-			collectors[pairIdx].revB.addVerified(seq, start, cp.rcBSeq(pairIdx), maxMM, tw, 0, hitCap)
+			collectors[pairIdx].revB.addVerified(scan, start, cp.rcBSeq(pairIdx), maxMM, tw, 0, hitCap)
 		}
 	}
 
 	// Verify around seed hits. If the compiled panel has no seeds, skip the
 	// otherwise pointless automaton pass and go straight to the fallback scanners.
-	if len(cp.SeedPatterns) > 0 && !cp.Automaton.empty() && !forceFallback {
-		scanACEach(seq, cp.Automaton, func(endPos, patternIdx int) {
+	if len(cp.SeedPatterns) > 0 && !cp.Automaton.empty() {
+		scanACEach(scan, cp.Automaton, func(endPos, patternIdx int) {
 			pattern := cp.SeedPatterns[patternIdx]
 			// AC reports endPos as the index of the last byte of the seed pattern.
 			// SeedOffset is the seed start inside the full orientation-specific
@@ -227,33 +228,46 @@ func (e *Engine) ForEachCompiledProduct(seqID string, seq []byte, cp *CompiledPa
 	// protected terminal windows. Scan only local halos around reset-byte runs by
 	// direct full-primer verification so the seed layer remains a complete
 	// candidate generator without falling back for the whole sequence/chunk.
-	if hasResetByte && !forceFallback {
-		scanNonACGTHalos(seq, cp, addHit)
+	//
+	// Both passes visit each orientation's starts in ascending order. Letting each
+	// collect up to HitCap matches and then keeping the leftmost HitCap therefore
+	// gives the same result as a capped full scan.
+	if hasResetByte {
+		for i := range collectors {
+			collectors[i].beginPass()
+		}
+		scanNonACGTHalos(scan, cp, addHit)
+		if hitCap > 0 {
+			for i := range collectors {
+				collectors[i].keepLeftmost(hitCap)
+			}
+		}
 	}
 
 	// Fallback for orientations lacking seeds (disabled seeding, unsupported
-	// mismatch depths, or highly degenerate approximate neighborhoods), or for
-	// hit-capped mismatch scans containing reset bytes. This stays per orientation
-	// so one hard primer does not slow every primer.
+	// mismatch depths, or highly degenerate approximate neighborhoods). This stays
+	// per orientation so one hard primer does not slow every primer.
 	for i := range cp.Pairs {
 		per[i].fwdA = collectors[i].fwdA.matches
 		per[i].fwdB = collectors[i].fwdB.matches
 		per[i].revA = collectors[i].revA.matches
 		per[i].revB = collectors[i].revB.matches
 
-		if forceFallback || !compiledHas(cp.Have, i, 'A') {
-			per[i].fwdA = primer.FindMatches(seq, cp.fwdASeq(i), cfg.MaxMM, hitCap, tw)
+		if !compiledHas(cp.Have, i, 'A') {
+			per[i].fwdA = run.fullScan(scan, n, cp.fwdASeq(i), 0, tw)
 		}
-		if forceFallback || !compiledHas(cp.Have, i, 'B') {
-			per[i].fwdB = primer.FindMatches(seq, cp.fwdBSeq(i), cfg.MaxMM, hitCap, tw)
+		if !compiledHas(cp.Have, i, 'B') {
+			per[i].fwdB = run.fullScan(scan, n, cp.fwdBSeq(i), 0, tw)
 		}
-		if forceFallback || !compiledHas(cp.Have, i, 'a') {
-			raw := primer.FindMatches(seq, cp.rcASeq(i), cfg.MaxMM, hitCap, 0)
-			per[i].revA = filterLeftTW(raw, tw)
+		if !compiledHas(cp.Have, i, 'a') {
+			per[i].revA = run.fullScan(scan, n, cp.rcASeq(i), tw, 0)
 		}
-		if forceFallback || !compiledHas(cp.Have, i, 'b') {
-			raw := primer.FindMatches(seq, cp.rcBSeq(i), cfg.MaxMM, hitCap, 0)
-			per[i].revB = filterLeftTW(raw, tw)
+		if !compiledHas(cp.Have, i, 'b') {
+			per[i].revB = run.fullScan(scan, n, cp.rcBSeq(i), tw, 0)
+		}
+		if hitCap > 0 && e != nil && (len(per[i].fwdA) >= hitCap || len(per[i].fwdB) >= hitCap ||
+			len(per[i].revA) >= hitCap || len(per[i].revB) >= hitCap) {
+			e.hitCapReached.Store(true)
 		}
 	}
 

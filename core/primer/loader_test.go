@@ -3,6 +3,7 @@ package primer
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -66,5 +67,17 @@ func TestLoadTSVRejectsInvalidPrimerBase(t *testing.T) {
 
 	if _, err := LoadTSV(tmp); err == nil {
 		t.Fatal("expected invalid primer error")
+	}
+}
+
+func TestLoadTSVRejectsBadLengths(t *testing.T) {
+	for _, bounds := range []string{"100abc", "-5", "0 -5", "500 100"} {
+		fn := filepath.Join(t.TempDir(), "p.tsv")
+		if err := os.WriteFile(fn, []byte("a ACGT ACGT "+bounds+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadTSV(fn); err == nil {
+			t.Errorf("bounds %q: expected an error", bounds)
+		}
 	}
 }

@@ -1,10 +1,7 @@
 // core/fasta/path_ctx.go
 package fasta
 
-import (
-	"context"
-	"fmt"
-)
+import "context"
 
 // StreamChunksPathCtx opens path, scans FASTA, and emits overlapped chunks.
 // With chunking enabled, sequence is emitted with a rolling window and the full
@@ -42,15 +39,16 @@ func streamWholeRecords(ctx context.Context, r interface {
 }, emit func(Record) error,
 ) error {
 	var (
-		id  string
-		seq = make([]byte, 0, 1<<20)
+		id    string
+		index = -1
+		seq   = make([]byte, 0, 1<<20)
 	)
 
 	flush := func() error {
 		if id == "" {
 			return nil
 		}
-		if err := emit(Record{ID: id, Seq: append([]byte(nil), seq...)}); err != nil {
+		if err := emit(Record{ID: id, Seq: append([]byte(nil), seq...), Index: index}); err != nil {
 			return err
 		}
 		return nil
@@ -63,6 +61,7 @@ func streamWholeRecords(ctx context.Context, r interface {
 				return err
 			}
 			id = parseHeaderID(header)
+			index++
 			seq = seq[:0]
 			return nil
 		},
@@ -91,6 +90,7 @@ func streamRollingChunks(ctx context.Context, r interface {
 
 	var (
 		id             string
+		index          = -1
 		window         = make([]byte, 0, chunkSize+1)
 		windowStart    int
 		totalLen       int
@@ -100,6 +100,7 @@ func streamRollingChunks(ctx context.Context, r interface {
 
 	reset := func(newID string) {
 		id = newID
+		index++
 		window = window[:0]
 		windowStart = 0
 		totalLen = 0
@@ -113,8 +114,7 @@ func streamRollingChunks(ctx context.Context, r interface {
 			return ctx.Err()
 		default:
 		}
-		chID := fmt.Sprintf("%s:%d-%d", id, start, end)
-		if err := emit(Record{ID: chID, Seq: append([]byte(nil), seq...)}); err != nil {
+		if err := emit(Record{ID: id, Seq: append([]byte(nil), seq...), Offset: start, Index: index}); err != nil {
 			return err
 		}
 		lastEmittedEnd = end
@@ -127,7 +127,7 @@ func streamRollingChunks(ctx context.Context, r interface {
 			return nil
 		}
 		if !emittedChunk {
-			if err := emit(Record{ID: id, Seq: append([]byte(nil), window...)}); err != nil {
+			if err := emit(Record{ID: id, Seq: append([]byte(nil), window...), Index: index}); err != nil {
 				return err
 			}
 			return nil

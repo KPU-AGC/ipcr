@@ -5,8 +5,17 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
+
+func parseLength(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err == nil && n < 0 {
+		err = fmt.Errorf("%d is negative", n)
+	}
+	return n, err
+}
 
 func LoadTSV(path string) ([]Pair, error) {
 	fh, err := os.Open(path)
@@ -43,14 +52,17 @@ func LoadTSV(path string) ([]Pair, error) {
 			Reverse: rev,
 		}
 		if len(f) >= 4 {
-			if _, err := fmt.Sscan(f[3], &p.MinProduct); err != nil {
+			if p.MinProduct, err = parseLength(f[3]); err != nil {
 				return nil, fmt.Errorf("%s:%d bad min: %v", path, ln, err)
 			}
 		}
 		if len(f) == 5 {
-			if _, err := fmt.Sscan(f[4], &p.MaxProduct); err != nil {
+			if p.MaxProduct, err = parseLength(f[4]); err != nil {
 				return nil, fmt.Errorf("%s:%d bad max: %v", path, ln, err)
 			}
+		}
+		if p.MaxProduct > 0 && p.MinProduct > p.MaxProduct {
+			return nil, fmt.Errorf("%s:%d min %d exceeds max %d", path, ln, p.MinProduct, p.MaxProduct)
 		}
 		list = append(list, p)
 	}

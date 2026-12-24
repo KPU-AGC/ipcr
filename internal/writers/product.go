@@ -4,6 +4,7 @@ import (
 	"io"
 	"ipcr-core/engine"
 	"ipcr/internal/common"
+	"ipcr/internal/jsonlutil"
 	"ipcr/internal/output"
 	"ipcr/internal/pretty"
 )
@@ -58,13 +59,10 @@ func init() {
 			for _, p := range list {
 				pipe <- p
 			}
-		} else {
-			for p := range args.In {
-				pipe <- p
-			}
+			close(pipe)
+			return <-done
 		}
-		close(pipe)
-		return <-done
+		return jsonlutil.Forward(args.In, pipe, done)
 	})
 
 	// FASTA (stream or buffered+sort)
@@ -216,6 +214,8 @@ func StartProductWriterWithConfig(out io.Writer, cfg ProductWriterConfig) (chan<
 			In:            in,
 		})
 		errCh <- err
+		for range in { // after an early error, keep senders from blocking
+		}
 	}()
 	return in, errCh
 }

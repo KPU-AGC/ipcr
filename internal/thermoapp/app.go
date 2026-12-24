@@ -346,6 +346,19 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 		ctM = 2.5e-7
 	}
 
+	// Zero means "unset" to thermo.Conditions and would silently become the default.
+	switch {
+	case naM <= 0:
+		_, _ = fmt.Fprintf(stderr, "error: --na must be > 0 (got %q)\n", opts.NaSpec)
+		return 2
+	case ctM <= 0:
+		_, _ = fmt.Fprintf(stderr, "error: --primer-conc must be > 0 (got %q)\n", opts.PrimerConcSpec)
+		return 2
+	case opts.AnnealTempC <= 0:
+		_, _ = fmt.Fprintf(stderr, "error: --anneal-temp must be > 0 (got %g)\n", opts.AnnealTempC)
+		return 2
+	}
+
 	saltModel, err := thermo.ParseSaltModel(opts.SaltModel)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -407,6 +420,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 		LenMaxPenC:               opts.LenMaxPenC,
 		BindWeight:               opts.BindWeight,
 		BandMassWeight:           opts.BandMassWeight,
+		ExplicitProfile:          true, // the CLI already supplied its defaults
 		ProbeSeq:                 opts.Probe,
 		ProbeName:                opts.ProbeName,
 		ProbeMaxMM:               opts.ProbeMaxMM,
@@ -452,7 +466,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 		FastaIDs:      opts.FastaIDs,
 	}
 
-	return appcore.Run[engine.Product](parent, outw, stderr, coreOpts, pairs, scorer.Visit, wf)
+	return appcore.Run[engine.Product](parent, stdout, stderr, coreOpts, pairs, scorer.Visit, wf)
 }
 
 func Run(argv []string, stdout, stderr io.Writer) int {

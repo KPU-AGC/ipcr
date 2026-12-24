@@ -97,22 +97,24 @@ func expandPairsFromPools(fwds, revs []string, minLen, maxLen int) []primer.Pair
 	return out
 }
 
-// self across pools: include *all* F×F and R×R (diagonal + cross) when --self=true.
+// self across pools: include every F×F and R×R combination (diagonal + cross)
+// once when --self=true. The engine tries both orientations of a pair, so F2+F1
+// would only repeat F1+F2.
 func expandSelfAcrossPools(fwds, revs []string) []primer.Pair {
-	out := make([]primer.Pair, 0, len(fwds)*len(fwds)+len(revs)*len(revs))
+	out := make([]primer.Pair, 0, (len(fwds)*(len(fwds)+1)+len(revs)*(len(revs)+1))/2)
 	for i, f1 := range fwds {
-		for j, f2 := range fwds {
+		for j, f2 := range fwds[i:] {
 			out = append(out, primer.Pair{
-				ID:      fmt.Sprintf("F%d+F%d:self", i+1, j+1),
+				ID:      fmt.Sprintf("F%d+F%d:self", i+1, i+j+1),
 				Forward: f1,
 				Reverse: f2,
 			})
 		}
 	}
 	for i, r1 := range revs {
-		for j, r2 := range revs {
+		for j, r2 := range revs[i:] {
 			out = append(out, primer.Pair{
-				ID:      fmt.Sprintf("R%d+R%d:self", i+1, j+1),
+				ID:      fmt.Sprintf("R%d+R%d:self", i+1, i+j+1),
 				Forward: r1,
 				Reverse: r2,
 			})
@@ -270,7 +272,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 	vis := visitors.PassThrough{}
 	wf := appcore.NewProductWriterFactory(opts.Output, opts.Sort, opts.Header, opts.Pretty, opts.Products, false, false)
 	wf.FastaIDs = opts.FastaIDs
-	return appcore.Run[engine.Product](parent, outw, stderr, coreOpts, pairs, vis.Visit, wf)
+	return appcore.Run[engine.Product](parent, stdout, stderr, coreOpts, pairs, vis.Visit, wf)
 }
 
 func Run(argv []string, stdout, stderr io.Writer) int {

@@ -4,6 +4,7 @@ package writers
 import (
 	"io"
 	"ipcr/internal/common"
+	"ipcr/internal/jsonlutil"
 	"ipcr/internal/nestedoutput"
 	"ipcr/internal/output"
 	"ipcr/internal/pretty"
@@ -47,13 +48,10 @@ func init() {
 			for _, np := range list {
 				pipe <- np
 			}
-		} else {
-			for np := range args.In {
-				pipe <- np
-			}
+			close(pipe)
+			return <-done
 		}
-		close(pipe)
-		return <-done
+		return jsonlutil.Forward(args.In, pipe, done)
 	})
 
 	// TEXT/TSV (+ optional pretty blocks) — now unified via renderer
@@ -101,6 +99,8 @@ func StartNestedWriterWithPrettyOptions(out io.Writer, format string, sortOut, h
 			In:     in,
 		})
 		errCh <- err
+		for range in { // after an early error, keep senders from blocking
+		}
 	}()
 	return in, errCh
 }

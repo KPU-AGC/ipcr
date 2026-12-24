@@ -4,6 +4,7 @@ package engine
 import (
 	"ipcr-core/primer"
 	"sort"
+	"sync/atomic"
 )
 
 // Config holds PCR simulation parameters.
@@ -20,8 +21,13 @@ type Config struct {
 
 // Engine runs PCR simulations with given config.
 type Engine struct {
-	cfg Config
+	cfg           Config
+	hitCapReached atomic.Bool
 }
+
+// HitCapReached reports whether any scan so far stored HitCap matches for a
+// primer orientation, which means later matches may have been dropped.
+func (e *Engine) HitCapReached() bool { return e.hitCapReached.Load() }
 
 // New creates a new Engine.
 func New(c Config) *Engine { return &Engine{cfg: c} }
@@ -48,23 +54,6 @@ type perPair struct {
 // then joins per pair to produce Products.
 func (e *Engine) SimulateBatch(seqID string, seq []byte, pairs []primer.Pair) []Product {
 	return e.SimulateCompiled(seqID, seq, e.CompilePanel(pairs))
-}
-
-func filterLeftTW(ms []primer.Match, tw int) []primer.Match {
-	if tw <= 0 {
-		return ms
-	}
-	out := make([]primer.Match, 0, len(ms))
-outer:
-	for _, m := range ms {
-		for _, j := range m.MismatchIdx {
-			if j < tw {
-				continue outer
-			}
-		}
-		out = append(out, m)
-	}
-	return out
 }
 
 func sortMatchesByPos(ms []primer.Match) []primer.Match {
@@ -109,6 +98,9 @@ func (e *Engine) forEachJoinedProduct(seqID string, seq []byte, p primer.Pair,
 	fwdA, fwdB, revA, revB []primer.Match,
 	emit func(Product) error,
 ) error {
+	if emit == nil {
+		return nil
+	}
 	// Resolve product-length bounds (pair overrides engine cfg; 0 = unbounded)
 	minL := p.MinProduct
 	maxL := p.MaxProduct
@@ -119,286 +111,172 @@ func (e *Engine) forEachJoinedProduct(seqID string, seq []byte, p primer.Pair,
 		maxL = e.cfg.MaxLen
 	}
 
-	a := []byte(p.Forward)
-	b := []byte(p.Reverse)
-	alen := len(a)
-	blen := len(b)
-
-	flip := func(n int, idx []int) []int {
-		if len(idx) == 0 {
-			return nil
-		}
-		out := make([]int, len(idx))
-		for i, v := range idx {
-			out[i] = n - 1 - v
-		}
-		return out
+	// A (fwd) × rc(B) => "forward"
+	if err := e.joinStrand(seqID, seq, p.ID, "forward", minL, maxL, p.Forward, p.Reverse, fwdA, revB, emit); err != nil {
+		return err
 	}
-
-	if emit == nil {
+	// A self pair has the same sites in both roles, so one orientation covers it.
+	if p.Forward == p.Reverse {
 		return nil
 	}
+	// B (fwd) × rc(A) => "revcomp"
+	return e.joinStrand(seqID, seq, p.ID, "revcomp", minL, maxL, p.Reverse, p.Forward, fwdB, revA, emit)
+}
 
-	// --- A (fwd) × rc(B) => "forward"
-	revB = sortMatchesByPos(revB)
-	for _, ma := range fwdA {
-		last := len(seq) - blen
-		lo := ma.Pos + 1 // strictly to the right
-		if minL > 0 {
-			lo = ma.Pos + minL - blen
-			if lo <= ma.Pos {
-				lo = ma.Pos + 1
-			}
-		}
-		if lo < 0 {
-			lo = 0
-		}
-		hi := last
-		if maxL > 0 {
-			hi = ma.Pos + maxL - blen
-			if hi > last {
-				hi = last
-			}
-		}
-		if hi >= lo {
-			iMin := lowerBoundMatchPos(revB, lo)
-			iMax := upperBoundMatchPos(revB, hi) - 1
-			if iMin <= iMax {
-				// Descending: farthest-right first (restores legacy test expectations)
-				for j := iMax; j >= iMin; j-- {
-					mb := revB[j]
-					bStart := mb.Pos
-					end := bStart + blen
-					length := end - ma.Pos
-					if (minL != 0 && length < minL) || (maxL != 0 && length > maxL) {
-						continue
-					}
+// joinStrand pairs each left-primer site with every right-primer site that lies
+// downstream within the length bounds, farthest first.
+//
+// On circular templates "downstream" continues past the origin and a site may
+// span it. Coordinates stay within [0, len(seq)], so Start > End marks most
+// wrapped products. Length is always the true product length, which exceeds the
+// template length when the two sites overlap around the circle.
+func (e *Engine) joinStrand(seqID string, seq []byte, id, typ string, minL, maxL int,
+	leftPrimer, rightPrimer string, left, right []primer.Match, emit func(Product) error,
+) error {
+	n := len(seq)
+	llen, rlen := len(leftPrimer), len(rightPrimer)
+	right = sortMatchesByPos(right)
 
-					var fwdSite, revSite string
-					if e.cfg.NeedSites {
-						if ma.Pos+alen <= len(seq) {
-							fwdSite = string(seq[ma.Pos : ma.Pos+alen])
-						}
-						if bStart+blen <= len(seq) {
-							revSite = string(primer.RevComp(seq[bStart : bStart+blen]))
-						}
-					}
-					if err := emit(Product{
-						ExperimentID:   p.ID,
-						SequenceID:     seqID,
-						Start:          ma.Pos,
-						End:            end,
-						Length:         length,
-						Type:           "forward",
-						FwdMM:          ma.Mismatches,
-						RevMM:          mb.Mismatches,
-						FwdMismatchIdx: ma.MismatchIdx,
-						RevMismatchIdx: flip(blen, mb.MismatchIdx),
-						FwdPrimer:      p.Forward,
-						RevPrimer:      p.Reverse,
-						FwdSite:        fwdSite,
-						RevSite:        revSite,
-					}); err != nil {
-						return err
-					}
-				}
-			}
-		}
-
-		// Circular wrap-around: allow rev match before forward match
-		if e.cfg.Circular {
-			// segment from forward to end: X; need remainder on the left to meet min/max
-			X := len(seq) - ma.Pos
-			loWrap := 0
+	for _, ml := range left {
+		// join emits right sites in [lo, hi], where offset is added to a right
+		// site's position to unroll the circle.
+		join := func(lo, hi, offset int) error {
 			if minL > 0 {
-				needed := minL - X - blen
-				if needed < 0 {
-					needed = 0
+				if v := ml.Pos + minL - rlen - offset; v > lo {
+					lo = v
 				}
-				loWrap = needed
 			}
-			hiWrap := ma.Pos - 1
 			if maxL > 0 {
-				allowed := maxL - X - blen
-				if allowed < hiWrap {
-					hiWrap = allowed
+				if v := ml.Pos + maxL - rlen - offset; v < hi {
+					hi = v
 				}
 			}
-			if hiWrap >= loWrap {
-				iMinW := lowerBoundMatchPos(revB, loWrap)
-				iMaxW := upperBoundMatchPos(revB, hiWrap) - 1
-				for j := iMaxW; j >= iMinW; j-- {
-					mb := revB[j]
-					bStart := mb.Pos
-					if bStart >= ma.Pos {
-						continue
-					}
-					end := bStart + blen
-					length := (len(seq) - ma.Pos) + end
-					if (minL != 0 && length < minL) || (maxL != 0 && length > maxL) {
-						continue
-					}
-
-					var fwdSite, revSite string
-					if e.cfg.NeedSites {
-						if ma.Pos+alen <= len(seq) {
-							fwdSite = string(seq[ma.Pos : ma.Pos+alen])
-						}
-						if end <= len(seq) {
-							revSite = string(primer.RevComp(seq[bStart:end]))
-						}
-					}
-					if err := emit(Product{
-						ExperimentID:   p.ID,
-						SequenceID:     seqID,
-						Start:          ma.Pos,
-						End:            end,
-						Length:         length,
-						Type:           "forward",
-						FwdMM:          ma.Mismatches,
-						RevMM:          mb.Mismatches,
-						FwdMismatchIdx: ma.MismatchIdx,
-						RevMismatchIdx: flip(blen, mb.MismatchIdx),
-						FwdPrimer:      p.Forward,
-						RevPrimer:      p.Reverse,
-						FwdSite:        fwdSite,
-						RevSite:        revSite,
-					}); err != nil {
-						return err
-					}
+			if lo > hi {
+				return nil
+			}
+			first := lowerBoundMatchPos(right, lo)
+			for j := upperBoundMatchPos(right, hi) - 1; j >= first; j-- {
+				mr := right[j]
+				end := mr.Pos + rlen
+				if end > n {
+					end -= n
+				}
+				var leftSite, rightSite string
+				if e.cfg.NeedSites {
+					leftSite = string(templateSlice(seq, ml.Pos, llen))
+					rightSite = string(primer.RevComp(templateSlice(seq, mr.Pos, rlen)))
+				}
+				if err := emit(Product{
+					ExperimentID:   id,
+					SequenceID:     seqID,
+					Start:          ml.Pos,
+					End:            end,
+					Length:         mr.Pos + offset + rlen - ml.Pos,
+					Type:           typ,
+					FwdMM:          ml.Mismatches,
+					RevMM:          mr.Mismatches,
+					FwdMismatchIdx: ml.MismatchIdx,
+					RevMismatchIdx: flipIdx(rlen, mr.MismatchIdx),
+					FwdPrimer:      leftPrimer,
+					RevPrimer:      rightPrimer,
+					FwdSite:        leftSite,
+					RevSite:        rightSite,
+				}); err != nil {
+					return err
 				}
 			}
-		}
-	}
-
-	// --- B (fwd) × rc(A) => "revcomp"
-	revA = sortMatchesByPos(revA)
-	for _, mb := range fwdB {
-		last := len(seq) - alen
-		lo := mb.Pos + 1
-		if minL > 0 {
-			lo = mb.Pos + minL - alen
-			if lo <= mb.Pos {
-				lo = mb.Pos + 1
-			}
-		}
-		if lo < 0 {
-			lo = 0
-		}
-		hi := last
-		if maxL > 0 {
-			hi = mb.Pos + maxL - alen
-			if hi > last {
-				hi = last
-			}
-		}
-		if hi >= lo {
-			iMin := lowerBoundMatchPos(revA, lo)
-			iMax := upperBoundMatchPos(revA, hi) - 1
-			if iMin <= iMax {
-				for j := iMax; j >= iMin; j-- {
-					ma := revA[j]
-					aStart := ma.Pos
-					end := aStart + alen
-					length := end - mb.Pos
-					if (minL != 0 && length < minL) || (maxL != 0 && length > maxL) {
-						continue
-					}
-
-					var fwdSite, revSite string
-					if e.cfg.NeedSites {
-						if mb.Pos+blen <= len(seq) {
-							fwdSite = string(seq[mb.Pos : mb.Pos+blen])
-						}
-						if aStart+alen <= len(seq) {
-							revSite = string(primer.RevComp(seq[aStart : aStart+alen]))
-						}
-					}
-					if err := emit(Product{
-						ExperimentID:   p.ID,
-						SequenceID:     seqID,
-						Start:          mb.Pos,
-						End:            end,
-						Length:         length,
-						Type:           "revcomp",
-						FwdMM:          mb.Mismatches,
-						RevMM:          ma.Mismatches,
-						FwdMismatchIdx: mb.MismatchIdx,
-						RevMismatchIdx: flip(alen, ma.MismatchIdx),
-						FwdPrimer:      p.Reverse,
-						RevPrimer:      p.Forward,
-						FwdSite:        fwdSite,
-						RevSite:        revSite,
-					}); err != nil {
-						return err
-					}
-				}
-			}
+			return nil
 		}
 
-		// Circular wrap-around: allow rc(A) before B forward match
-		if e.cfg.Circular {
-			X := len(seq) - mb.Pos
-			loWrap := 0
-			if minL > 0 {
-				needed := minL - X - alen
-				if needed < 0 {
-					needed = 0
-				}
-				loWrap = needed
+		if !e.cfg.Circular {
+			if err := join(ml.Pos+1, n-rlen, 0); err != nil {
+				return err
 			}
-			hiWrap := mb.Pos - 1
-			if maxL > 0 {
-				allowed := maxL - X - alen
-				if allowed < hiWrap {
-					hiWrap = allowed
-				}
-			}
-			if hiWrap >= loWrap {
-				iMinW := lowerBoundMatchPos(revA, loWrap)
-				iMaxW := upperBoundMatchPos(revA, hiWrap) - 1
-				for j := iMaxW; j >= iMinW; j-- {
-					ma := revA[j]
-					aStart := ma.Pos
-					if aStart >= mb.Pos {
-						continue
-					}
-					end := aStart + alen
-					length := (len(seq) - mb.Pos) + end
-					if (minL != 0 && length < minL) || (maxL != 0 && length > maxL) {
-						continue
-					}
-
-					var fwdSite, revSite string
-					if e.cfg.NeedSites {
-						if mb.Pos+blen <= len(seq) {
-							fwdSite = string(seq[mb.Pos : mb.Pos+blen])
-						}
-						if end <= len(seq) {
-							revSite = string(primer.RevComp(seq[aStart:end]))
-						}
-					}
-					if err := emit(Product{
-						ExperimentID:   p.ID,
-						SequenceID:     seqID,
-						Start:          mb.Pos,
-						End:            end,
-						Length:         length,
-						Type:           "revcomp",
-						FwdMM:          mb.Mismatches,
-						RevMM:          ma.Mismatches,
-						FwdMismatchIdx: mb.MismatchIdx,
-						RevMismatchIdx: flip(alen, ma.MismatchIdx),
-						FwdPrimer:      p.Reverse,
-						RevPrimer:      p.Forward,
-						FwdSite:        fwdSite,
-						RevSite:        revSite,
-					}); err != nil {
-						return err
-					}
-				}
-			}
+			continue
+		}
+		if err := join(ml.Pos+1, n-1, 0); err != nil {
+			return err
+		}
+		if err := join(0, ml.Pos-1, n); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func flipIdx(n int, idx []int) []int {
+	if len(idx) == 0 {
+		return nil
+	}
+	out := make([]int, len(idx))
+	for i, v := range idx {
+		out[i] = n - 1 - v
+	}
+	return out
+}
+
+// templateSlice returns length bases from start, wrapping past the origin.
+func templateSlice(seq []byte, start, length int) []byte {
+	if start+length <= len(seq) {
+		return seq[start : start+length]
+	}
+	out := make([]byte, 0, length)
+	for len(out) < length {
+		take := len(seq) - start
+		if take > length-len(out) {
+			take = length - len(out)
+		}
+		out = append(out, seq[start:start+take]...)
+		start = 0
+	}
+	return out
+}
+
+// ProductSequence returns the amplicon, including products that wrap past the
+// origin of a circular template.
+func ProductSequence(seq []byte, p Product) string {
+	length := p.Length
+	if length <= 0 {
+		length = p.End - p.Start
+	}
+	return string(templateSlice(seq, p.Start, length))
+}
+
+// scanTemplate returns the bytes to search for primer sites. Circular templates
+// are extended past the origin so that sites spanning it are contiguous.
+func (e *Engine) scanTemplate(seq []byte, maxPrimerLen int) []byte {
+	extra := maxPrimerLen - 1
+	if !e.cfg.Circular || extra <= 0 {
+		return seq
+	}
+	if extra > len(seq) {
+		extra = len(seq)
+	}
+	out := make([]byte, 0, len(seq)+extra)
+	return append(append(out, seq...), seq[:extra]...)
+}
+
+// fullScan finds pat by direct comparison. scan must come from scanTemplate and
+// n is the template length before extension.
+func (e *Engine) fullScan(scan []byte, n int, pat []byte, leftWindow, rightWindow int) []primer.Match {
+	if len(pat) > n {
+		return nil
+	}
+	if e.cfg.Circular {
+		scan = scan[:n+len(pat)-1] // each start in [0, n) exactly once
+	}
+	return primer.FindMatchesWindows(scan, pat, e.cfg.MaxMM, e.cfg.HitCap, leftWindow, rightWindow)
+}
+
+func maxPrimerLen(pairs []primer.Pair) int {
+	longest := 0
+	for _, p := range pairs {
+		if len(p.Forward) > longest {
+			longest = len(p.Forward)
+		}
+		if len(p.Reverse) > longest {
+			longest = len(p.Reverse)
+		}
+	}
+	return longest
 }

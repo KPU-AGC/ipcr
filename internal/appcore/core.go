@@ -121,6 +121,16 @@ func Run[T any](
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
+	// Stop scanning if output fails (closed pipe, full disk).
+	writeDone := make(chan error, 1)
+	go func() {
+		err := <-writeErr
+		if err != nil {
+			cancel()
+		}
+		writeDone <- err
+	}()
+
 	total, perr := cmdutil.RunStream[T](
 		ctx,
 		pipeline.Config{
@@ -146,8 +156,11 @@ func Run[T any](
 	)
 
 	close(inCh)
+	if sim.HitCapReached() {
+		cmdutil.Warnf(stderr, o.Quiet, "--hit-cap %d was reached; some amplicons may be missing (raise it, or use 0 for no limit)", o.HitCap)
+	}
 
-	if werr := <-writeErr; writers.IsBrokenPipe(werr) {
+	if werr := <-writeDone; writers.IsBrokenPipe(werr) {
 		return 0
 	} else if werr != nil {
 		_, _ = fmt.Fprintln(stderr, werr)

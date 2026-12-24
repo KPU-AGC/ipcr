@@ -28,14 +28,21 @@ func isUnambiguous(p []byte) bool {
 // capHits == 0  ➜ unlimited
 // terminalWindow: N bases at the primer 3' end where mismatches are disallowed (0=allow)
 func FindMatches(seq, primer []byte, maxMM, capHits, terminalWindow int) []Match {
+	return FindMatchesWindows(seq, primer, maxMM, capHits, 0, terminalWindow)
+}
+
+// FindMatchesWindows is FindMatches with a protected window at each end of the
+// pattern. Reverse-complement patterns carry the primer's 3' end on the left.
+// Both windows apply before capHits, so rejected sites never use up the cap.
+func FindMatchesWindows(seq, primer []byte, maxMM, capHits, leftWindow, rightWindow int) []Match {
 	pl := len(primer)
 	if pl == 0 || len(seq) < pl {
 		return nil
 	}
 
 	// Exact‑match fast path: SIMD'd bytes.Index jump scanning.
-	// Safe with any terminalWindow because mismatches=0.
-	if maxMM == 0 && isUnambiguous(primer) {
+	// Safe with any window because mismatches=0.
+	if maxMM <= 0 && isUnambiguous(primer) {
 		out := make([]Match, 0, 8)
 		for i := 0; ; {
 			j := bytes.Index(seq[i:], primer)
@@ -52,32 +59,30 @@ func FindMatches(seq, primer []byte, maxMM, capHits, terminalWindow int) []Match
 		return out
 	}
 
-	end := len(seq) - pl
 	out := make([]Match, 0, 8)
-
-	// cutoff index: any mismatch with j >= cutoff is disallowed
-	cutoff := pl - terminalWindow
-	if terminalWindow <= 0 {
-		cutoff = pl + 1 // effectively disable the check
-	}
-	if cutoff < 0 {
-		cutoff = 0
+	rightCut := pl // first protected index at the right end
+	if rightWindow > 0 {
+		rightCut = pl - rightWindow
 	}
 
 window:
-	for pos := 0; pos <= end; pos++ {
+	for pos := 0; pos <= len(seq)-pl; pos++ {
 		mm := 0
-		var idx []int
 		for j := 0; j < pl; j++ {
 			if !BaseMatch(seq[pos+j], primer[j]) {
-				// Reject if within 3' terminal window
-				if j >= cutoff {
+				mm++
+				if mm > maxMM || j < leftWindow || j >= rightCut {
 					continue window
 				}
-				mm++
-				idx = append(idx, j)
-				if mm > maxMM {
-					continue window
+			}
+		}
+		// Allocate mismatch indexes only for accepted sites.
+		var idx []int
+		if mm > 0 {
+			idx = make([]int, 0, mm)
+			for j := 0; j < pl; j++ {
+				if !BaseMatch(seq[pos+j], primer[j]) {
+					idx = append(idx, j)
 				}
 			}
 		}

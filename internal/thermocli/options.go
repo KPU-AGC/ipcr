@@ -250,6 +250,12 @@ func ParseArgs(fs *flag.FlagSet, argv []string) (Options, error) {
 	if len(o.SeqFiles) == 0 {
 		return o, fmt.Errorf("at least one sequence file is required (positional or --sequences)")
 	}
+	if err := clibase.ValidateSettings(&o.Common); err != nil {
+		return o, err
+	}
+	if o.ProbeMaxMM < 0 {
+		return o, fmt.Errorf("--probe-max-mm must be ≥ 0")
+	}
 	if strings.TrimSpace(o.Probe) != "" {
 		probeSeq, err := oligo.Validate(o.Probe)
 		if err != nil {

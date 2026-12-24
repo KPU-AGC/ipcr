@@ -20,6 +20,10 @@ const (
 	// scored with exact triplet-level mismatch ΔΔG or ΔTm parameters.
 	MismatchPolicyImperfectTriplet = "nn-imperfect-v1-with-triplet-ddg"
 
+	// MismatchPolicyImperfectTandem identifies an imperfect-duplex result in which
+	// a run of adjacent mismatches was scored as one loop or frayed end.
+	MismatchPolicyImperfectTandem = "nn-imperfect-v1-with-tandem-loop-ddg"
+
 	// MismatchPolicyImperfectCuratedPair identifies an imperfect-duplex result
 	// scored with the curated pair-family mismatch parameter registry.
 	MismatchPolicyImperfectCuratedPair = "nn-imperfect-v1-with-curated-pair-ddg"
@@ -220,6 +224,7 @@ type ImperfectDuplexResult struct {
 	TripletTmCount                     int
 	TripletDeltaGCount                 int
 	CuratedPairCount                   int
+	TandemCount                        int // mismatches scored as part of an adjacent run
 	HeuristicFallbackCount             int
 	DefaultFallbackCount               int
 	HasNonWatsonCrick                  bool
@@ -278,6 +283,7 @@ func ImperfectDuplexWithOptionsAndContext(primer5to3, target3to5 string, cond Co
 	n := len(p)
 	opts = opts.withDefaults()
 	penaltyC := 0.0
+	tandem := tandemMismatches(p, t, opts)
 	for i := 0; i < n; i++ {
 		if wc(p[i], t[i]) {
 			continue
@@ -295,6 +301,14 @@ func ImperfectDuplexWithOptionsAndContext(primer5to3, target3to5 string, cond Co
 			rawTm = dTm
 			source = src
 			out.TripletTmCount++
+		} else if share, ok := tandem[i]; ok {
+			deltaG = share.deltaG
+			rawTm = DeltaGToDeltaTm(deltaG, denom)
+			source = MismatchSourceTandemLoop
+			parameterSet = MismatchParameterSetTandemLoopV1
+			citation = tandemMismatchCitation
+			parameterNote = tandemMismatchNote
+			out.TandemCount++
 		} else if dG, src, ok := LookupDeltaGDetail(p5, pC, p3, t5, tC, t3); ok {
 			deltaG = dG
 			rawTm = DeltaGToDeltaTm(dG, denom)
@@ -318,6 +332,9 @@ func ImperfectDuplexWithOptionsAndContext(primer5to3, target3to5 string, cond Co
 		}
 
 		mult := opts.posMultiplier(i, n)
+		if share, ok := tandem[i]; ok {
+			mult = share.multiplier
+		}
 		terminalPenalty := 0.0
 		terminalSource := ""
 		terminalParameterSet := ""
@@ -411,6 +428,8 @@ func ImperfectDuplexWithOptionsAndContext(primer5to3, target3to5 string, cond Co
 			policy = MismatchPolicyImperfectDefaultFallback
 		case out.HeuristicFallbackCount > 0:
 			policy = MismatchPolicyImperfectHeuristicFallback
+		case out.TandemCount > 0:
+			policy = MismatchPolicyImperfectTandem
 		case out.TripletTmCount+out.TripletDeltaGCount > 0:
 			policy = MismatchPolicyImperfectTriplet
 		case out.CuratedPairCount > 0:

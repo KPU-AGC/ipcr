@@ -65,3 +65,7 @@ func BaseMatch(g, p byte) bool {
 	}
 	return iupacMask[p]&iupacMask[g] != 0
 }
+
+// BaseMask returns the bases an IUPAC code stands for as a bit mask
+// (A=1, C=2, G=4, T=8), or 0 for an invalid code.
+func BaseMask(code byte) byte { return iupacMask[code] }

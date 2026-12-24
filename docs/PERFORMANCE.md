@@ -17,14 +17,14 @@ make bench-engine
 Equivalent direct command:
 
 ```bash
-go test -run '^$' -bench 'Benchmark(CompilePanel|BuildSeedPatterns|SimulateCompiled)' -benchmem ./core/engine
+go test -run '^$' -bench 'Benchmark(CompilePanel|SimulateCompiled)' -benchmem ./core/engine
 ```
 
 Useful subsets:
 
 ```bash
-# Panel compilation, seed expansion, and automaton construction.
-go test -run '^$' -bench 'Benchmark(CompilePanel|BuildSeedPatterns)' -benchmem ./core/engine
+# Panel compilation, and seed index construction.
+go test -run '^$' -bench 'BenchmarkCompilePanel' -benchmem ./core/engine
 
 # Optimized scan paths only.
 go test -run '^$' -bench 'BenchmarkSimulateCompiled' -benchmem ./core/engine

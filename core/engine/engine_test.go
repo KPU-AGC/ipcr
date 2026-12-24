@@ -157,8 +157,8 @@ func TestSeededMismatchSearchUsesApproximateSeedsWithoutProtectedTerminalWindow(
 
 	eng := New(Config{MaxMM: 1, TerminalWindow: 0, SeedLen: 12, MinLen: 10})
 	cp := eng.CompilePanel([]primer.Pair{pair})
-	if len(cp.SeedPatterns) == 0 || !compiledHas(cp.Have, 0, 'A') {
-		t.Fatalf("expected approximate seeds for unrestricted mismatch search, seeds=%d have=%v", len(cp.SeedPatterns), cp.Have)
+	if !cp.sites[cp.siteOf[0][siteFwdA]].seeded {
+		t.Fatal("expected approximate seeds for unrestricted mismatch search")
 	}
 
 	hits := eng.Simulate("seq", seq, pair)

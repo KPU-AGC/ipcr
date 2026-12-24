@@ -12,12 +12,27 @@ type Nested struct {
 	InnerPairs   []primer.Pair
 	EngineCfg    engine.Config
 	RequireInner bool
+
+	eng     *engine.Engine
+	panel   *engine.CompiledPanel
+	scratch *engine.SimulationScratch
+}
+
+// Compiled returns a copy that compiles the inner panel once instead of for every
+// outer product. The copy is not safe for concurrent use.
+func (v Nested) Compiled() Nested {
+	v.eng = engine.New(v.EngineCfg)
+	v.panel = v.eng.CompilePanel(v.InnerPairs)
+	v.scratch = v.eng.NewSimulationScratch(v.panel)
+	return v
 }
 
 func (v Nested) Visit(p engine.Product) (bool, nestedoutput.NestedProduct, error) {
 	amp := []byte(p.Seq)
-	eng := engine.New(v.EngineCfg)
-	hits := eng.SimulateBatch("amplicon", amp, v.InnerPairs)
+	if v.panel == nil {
+		v = v.Compiled()
+	}
+	hits := v.eng.SimulateCompiledWithScratch("amplicon", amp, v.panel, v.scratch)
 
 	if len(hits) == 0 {
 		if v.RequireInner {

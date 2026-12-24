@@ -16,11 +16,9 @@ func scanFASTALines(
 	br := bufio.NewReaderSize(r, 1024*1024)
 	atLineStart := true
 
-	for {
-		select {
-		case <-ctx.Done():
+	for line := 0; ; line++ {
+		if line%1024 == 0 && ctx.Err() != nil {
 			return ctx.Err()
-		default:
 		}
 
 		frag, err := br.ReadSlice('\n')

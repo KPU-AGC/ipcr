@@ -12,7 +12,7 @@ import (
 var Version = "5.0.0"
 
 const (
-	EngineVersion       = "ac-approx-seed-v0.1"
+	EngineVersion       = "kmer-approx-seed-v0.2"
 	ThermoVersion       = "nn-structure-v1"
 	OutputSchemaVersion = "ipcr-jsonl-v1"
 )

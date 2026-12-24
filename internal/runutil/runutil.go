@@ -29,9 +29,13 @@ func ComputeOverlap(maxLen, maxPrimerLen int) int {
 	return 0
 }
 
+// minAutoChunk balances parallelism within large records against memory use.
+const minAutoChunk = 2 << 20
+
 // ValidateChunking decides effective chunking and emits human-readable warnings.
 // Rules:
-//   - chunkSize<=0 => disable silently; the user did not request chunking
+//   - chunkSize<0 => disable silently
+//   - chunkSize==0 => choose a size, or disable silently where chunking is unsafe
 //   - circular => disable (warn)
 //   - maxLen==0 => disable (warn)
 //   - chunkSize<=maxLen => disable (warn)
@@ -39,8 +43,18 @@ func ComputeOverlap(maxLen, maxPrimerLen int) int {
 func ValidateChunking(circular bool, chunkSize, maxLen, maxPrimerLen int) (int, int, []string) {
 	var warns []string
 
-	if chunkSize <= 0 {
+	if chunkSize < 0 {
 		return 0, 0, warns
+	}
+	if chunkSize == 0 {
+		if circular || maxLen <= 0 {
+			return 0, 0, warns
+		}
+		size := minAutoChunk
+		if 8*maxLen > size {
+			size = 8 * maxLen
+		}
+		return size, ComputeOverlap(maxLen, maxPrimerLen), warns
 	}
 	if circular {
 		warns = append(warns, "chunking disabled for circular templates")

@@ -7,9 +7,8 @@ import (
 )
 
 var (
-	benchmarkProductsSink     []Product
-	benchmarkCompiledSink     *CompiledPanel
-	benchmarkSeedPatternsSink []SeedPattern
+	benchmarkProductsSink []Product
+	benchmarkCompiledSink *CompiledPanel
 )
 
 type engineBenchFixture struct {
@@ -139,17 +138,6 @@ func BenchmarkCompilePanelMismatch2Panel16(b *testing.B) {
 		cp = eng.CompilePanel(fixture.pairs)
 	}
 	benchmarkCompiledSink = cp
-}
-
-func BenchmarkBuildSeedPatternsMismatch1Panel64(b *testing.B) {
-	fixture := makeEngineBenchFixture(64, 100000, true, false)
-	b.ReportAllocs()
-
-	var patterns []SeedPattern
-	for i := 0; i < b.N; i++ {
-		patterns, _ = buildSeedPatterns(fixture.pairs, 12, 0, 1)
-	}
-	benchmarkSeedPatternsSink = patterns
 }
 
 func BenchmarkSimulateCompiledExactPanel64(b *testing.B) {

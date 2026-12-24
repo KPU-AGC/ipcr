@@ -73,7 +73,7 @@ bench:
 	$(GO) test $(GOFLAGS) ./... -bench=. -run=^$$
 
 bench-engine:
-	cd core && $(GO) test $(GOFLAGS) ./engine -bench='Benchmark(CompilePanel|BuildSeedPatterns|SimulateCompiled)' -run=^$$ -benchmem
+	cd core && $(GO) test $(GOFLAGS) ./engine -bench='Benchmark(CompilePanel|SimulateCompiled)' -run=^$$ -benchmem
 
 cover:
 	$(maybe_echo_skip_race)

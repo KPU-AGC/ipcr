@@ -21,6 +21,13 @@ type Config struct {
 	DedupCap  int  // NEW: capacity for LRU de-dup window (0=default)
 }
 
+// Products are handed over in batches. A worker that is ahead of the output
+// order can buffer resultBatch*resultBuffer products before it waits.
+const (
+	resultBatch  = 64
+	resultBuffer = 64
+)
+
 // Key uniquely identifies a product in reference-global coordinates to
 // deduplicate cross-chunk duplicates.
 type Key struct {
@@ -30,7 +37,8 @@ type Key struct {
 	Type, Exp  string
 }
 
-// ForEachProduct ...
+// ForEachProduct scans every file and calls visit once per product, from a single
+// goroutine and in input order whatever the number of threads.
 func ForEachProduct(
 	ctx context.Context,
 	cfg Config,
@@ -47,16 +55,19 @@ func ForEachProduct(
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
-	type job struct {
-		rec        fasta.Record
-		sourceFile string
-	}
 	type result struct {
 		product engine.Product
 		record  int
 	}
-	jobs := make(chan job, cfg.Threads*2)
-	results := make(chan result, cfg.Threads*2)
+	type job struct {
+		rec        fasta.Record
+		sourceFile string
+		out        chan<- []result
+	}
+	// Each job has its own output channel, and order lists those channels in input
+	// order. Reading them in turn makes output independent of thread timing.
+	jobs := make(chan job, cfg.Threads)
+	order := make(chan (<-chan []result), 2*cfg.Threads)
 
 	compiledSim, useCompiled := sim.(CompiledSimulator)
 	scratchCompiledSim, useScratchCompiled := sim.(ScratchCompiledSimulator)
@@ -86,6 +97,19 @@ func ForEachProduct(
 						return
 					}
 
+					var batch []result
+					flush := func() error {
+						if len(batch) == 0 {
+							return nil
+						}
+						select {
+						case j.out <- batch:
+							batch = nil
+							return nil
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
 					sendProduct := func(p engine.Product) error {
 						if cfg.NeedSeq {
 							p.Seq = engine.ProductSequence(j.rec.Seq, p)
@@ -94,12 +118,11 @@ func ForEachProduct(
 						// Report record coordinates so --chunk-size never shows in output.
 						p.Start += j.rec.Offset
 						p.End += j.rec.Offset
-						select {
-						case results <- result{p, j.rec.Index}:
+						batch = append(batch, result{p, j.rec.Index})
+						if len(batch) < resultBatch {
 							return nil
-						case <-ctx.Done():
-							return ctx.Err()
 						}
+						return flush()
 					}
 
 					switch {
@@ -126,6 +149,10 @@ func ForEachProduct(
 							}
 						}
 					}
+					if err := flush(); err != nil {
+						return
+					}
+					close(j.out)
 				}
 			}
 		}()
@@ -140,18 +167,34 @@ func ForEachProduct(
 	cwg.Add(1)
 	go func() {
 		defer cwg.Done()
-		for r := range results {
-			if cerr != nil {
-				continue
-			}
+		collect := func(r result) error {
 			p := r.product
 			k := Key{Base: p.SequenceID, File: p.SourceFile, Record: r.record, Start: p.Start, End: p.End, Type: p.Type, Exp: p.ExperimentID}
 			if seen.Add(k) { // already seen recently
-				continue
+				return nil
 			}
-			if err := visit(p); err != nil {
-				cerr = err
-				cancel()
+			return visit(p)
+		}
+		for out := range order {
+			for {
+				// A canceled worker may leave its channel open.
+				var batch []result
+				var ok bool
+				select {
+				case batch, ok = <-out:
+				case <-ctx.Done():
+					return
+				}
+				if !ok {
+					break
+				}
+				for _, r := range batch {
+					if err := collect(r); err != nil {
+						cerr = err
+						cancel()
+						return
+					}
+				}
 			}
 		}
 	}()
@@ -162,10 +205,16 @@ func ForEachProduct(
 feed:
 	for _, fa := range seqFiles {
 		err := fasta.StreamChunksPathCtx(ctx, fa, cfg.ChunkSize, cfg.Overlap, func(rec fasta.Record) error {
+			out := make(chan []result, resultBuffer)
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case jobs <- job{rec: rec, sourceFile: fa}:
+			case order <- out:
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case jobs <- job{rec: rec, sourceFile: fa, out: out}:
 				return nil
 			}
 		})
@@ -179,7 +228,7 @@ feed:
 
 	close(jobs)
 	wg.Wait()
-	close(results)
+	close(order)
 	cwg.Wait()
 
 	if err := parent.Err(); err != nil {

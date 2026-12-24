@@ -46,7 +46,7 @@ func UsageCommon(fs *flag.FlagSet, name string, extra func(out io.Writer, def fu
 
 		_, _ = fmt.Fprintln(out, "\nPerformance:")
 		_, _ = fmt.Fprintf(out, "  -t, --threads int           Worker threads (0=all CPUs) [%s]\n", def("threads"))
-		_, _ = fmt.Fprintf(out, "      --chunk-size int        Split sequences into N-bp windows (0=no chunking) [%s]\n", def("chunk-size"))
+		_, _ = fmt.Fprintf(out, "      --chunk-size int        Split sequences into N-bp windows (0=auto, -1=off) [%s]\n", def("chunk-size"))
 		_, _ = fmt.Fprintf(out, "      --seed-length int       Seed length for multi-pattern scan (0=auto) [%s]\n", def("seed-length"))
 		_, _ = fmt.Fprintf(out, "  -c, --circular              Treat each FASTA record as circular [%s]\n", def("circular"))
 

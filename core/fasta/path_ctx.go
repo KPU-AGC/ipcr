@@ -1,7 +1,12 @@
 // core/fasta/path_ctx.go
 package fasta
 
-import "context"
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+)
 
 // StreamChunksPathCtx opens path, scans FASTA, and emits overlapped chunks.
 // With chunking enabled, sequence is emitted with a rolling window and the full
@@ -29,9 +34,27 @@ func StreamChunksPathCtx(
 	defer func() { _ = rc.Close() }()
 
 	if chunkSize <= 0 || overlap >= chunkSize {
-		return streamWholeRecords(ctx, rc, emit)
+		err = streamWholeRecords(ctx, rc, emit)
+	} else {
+		err = streamRollingChunks(ctx, rc, chunkSize, overlap, emit)
 	}
-	return streamRollingChunks(ctx, rc, chunkSize, overlap, emit)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// handOffSize is the record size from which the read buffer is given to the
+// consumer instead of copied.
+const handOffSize = 1 << 20
+
+// checkBeforeHeader rejects input with content before the first header, which
+// means that it is not FASTA.
+func checkBeforeHeader(index int, line []byte) error {
+	if index < 0 && len(bytes.TrimSpace(line)) > 0 {
+		return errors.New("not a FASTA file: text before the first '>' header")
+	}
+	return nil
 }
 
 func streamWholeRecords(ctx context.Context, r interface {
@@ -48,10 +71,13 @@ func streamWholeRecords(ctx context.Context, r interface {
 		if id == "" {
 			return nil
 		}
-		if err := emit(Record{ID: id, Seq: append([]byte(nil), seq...), Index: index}); err != nil {
-			return err
+		rec := Record{ID: id, Seq: seq, Index: index}
+		if len(seq) >= handOffSize {
+			seq = nil // the consumer owns it now
+		} else {
+			rec.Seq = append([]byte(nil), seq...)
 		}
-		return nil
+		return emit(rec)
 	}
 
 	err := scanFASTALines(
@@ -67,7 +93,7 @@ func streamWholeRecords(ctx context.Context, r interface {
 		},
 		func(line []byte) error {
 			if id == "" {
-				return nil
+				return checkBeforeHeader(index, line)
 			}
 			seq = appendNormalizedSeqLine(seq, line)
 			return nil
@@ -140,7 +166,7 @@ func streamRollingChunks(ctx context.Context, r interface {
 
 	appendSeq := func(line []byte) error {
 		if id == "" {
-			return nil
+			return checkBeforeHeader(index, line)
 		}
 		before := len(window)
 		window = appendNormalizedSeqLine(window, line)

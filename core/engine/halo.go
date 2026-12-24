@@ -1,6 +1,9 @@
 package engine
 
-import "sort"
+import (
+	"ipcr-core/primer"
+	"sort"
+)
 
 // seqRange is a half-open interval [start, end) over sequence coordinates.
 type seqRange struct {
@@ -53,43 +56,55 @@ func matchableHaloRanges(primerLen, maxMM int, runs []seqRange) []seqRange {
 	return merged
 }
 
-func scanNonACGTHalos(seq []byte, cp *CompiledPanel, tryStart func(pairIdx int, which byte, start int)) {
-	if cp == nil || cp.Cfg.MaxMM <= 0 || tryStart == nil {
-		return
-	}
-
+// scanNonACGT adds the matches of seeded sites whose seed span overlaps a
+// non-ACGT byte. The seed scan and this pass cover disjoint starts, both in
+// ascending order, so keeping the leftmost HitCap of their union gives the same
+// result as a capped full scan.
+func (cp *CompiledPanel) scanNonACGT(seq []byte, n int, matches [][]primer.Match) {
 	runs := nonACGTRanges(seq)
 	if len(runs) == 0 {
 		return
 	}
-
+	hitCap := cp.Cfg.HitCap
 	byLen := make(map[int][]seqRange)
-	scan := func(pairIdx int, which byte, primerLen int) {
-		if !compiledHas(cp.Have, pairIdx, which) || primerLen > len(seq) {
-			return
+	for i := range cp.sites {
+		s := &cp.sites[i]
+		if !s.seeded {
+			continue
 		}
-		ranges, ok := byLen[primerLen]
+		ranges, ok := byLen[len(s.pat)]
 		if !ok {
-			ranges = matchableHaloRanges(primerLen, cp.Cfg.MaxMM, runs)
-			byLen[primerLen] = ranges
+			ranges = matchableHaloRanges(len(s.pat), cp.Cfg.MaxMM, runs)
+			byLen[len(s.pat)] = ranges
 		}
+		seeded := len(matches[i])
+	ranges:
 		for _, r := range ranges {
-			lo, hi := r.start, r.end
-			if lo < 0 {
-				lo = 0
+			for start := max(r.start, 0); start < min(r.end, n); start++ {
+				m, ok := s.verify(seq, start, cp.Cfg.MaxMM)
+				if !ok || isACGT(seq[start+s.seedOff:start+s.seedOff+s.seedLen]) {
+					continue
+				}
+				matches[i] = append(matches[i], m)
+				if hitCap > 0 && len(matches[i])-seeded >= hitCap {
+					break ranges
+				}
 			}
-			if limit := len(seq) - primerLen + 1; hi > limit {
-				hi = limit
-			}
-			for start := lo; start < hi; start++ {
-				tryStart(pairIdx, which, start)
+		}
+		if len(matches[i]) > seeded {
+			matches[i] = sortMatchesByPos(matches[i])
+			if hitCap > 0 && len(matches[i]) > hitCap {
+				matches[i] = matches[i][:hitCap]
 			}
 		}
 	}
-	for i := range cp.Pairs {
-		scan(i, 'A', len(cp.fwdASeq(i)))
-		scan(i, 'B', len(cp.fwdBSeq(i)))
-		scan(i, 'a', len(cp.rcASeq(i)))
-		scan(i, 'b', len(cp.rcBSeq(i)))
+}
+
+func isACGT(seq []byte) bool {
+	for _, b := range seq {
+		if baseCode[b] < 0 {
+			return false
+		}
 	}
+	return true
 }

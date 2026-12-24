@@ -177,84 +177,22 @@ func TestCompilePanelSnapshotsPairsAndConfig(t *testing.T) {
 	}
 }
 
-func TestCompilePanelDeduplicatesSeedPatternsAndDispatchesPayloads(t *testing.T) {
+func TestCompilePanelSharesSitesBetweenPairs(t *testing.T) {
 	pairs := []primer.Pair{
-		{
-			ID:         "p1",
-			Forward:    "ACGTAC",
-			Reverse:    "GGTACC",
-			MinProduct: 6,
-			MaxProduct: 60,
-		},
-		{
-			ID:         "p2",
-			Forward:    "ACGTAC",
-			Reverse:    "GGTACC",
-			MinProduct: 6,
-			MaxProduct: 60,
-		},
+		{ID: "p1", Forward: "ACGTAC", Reverse: "GGTACC", MinProduct: 6, MaxProduct: 60},
+		{ID: "p2", Forward: "ACGTAC", Reverse: "GGTACC", MinProduct: 6, MaxProduct: 60},
+		{ID: "self", Forward: "ACGTAC", Reverse: "ACGTAC"},
 	}
-
-	eng := New(Config{MaxMM: 0, TerminalWindow: 0, MinLen: 6, MaxLen: 60, SeedLen: 4})
+	eng := New(Config{MinLen: 6, MaxLen: 60, SeedLen: 4})
 	cp := eng.CompilePanel(pairs)
-	flatSeeds, _ := buildSeeds(pairs, 4, 0, 0)
-
-	if len(cp.SeedPatterns) >= len(flatSeeds) {
-		t.Fatalf("expected deduplicated seed patterns, got patterns=%d flattened=%d", len(cp.SeedPatterns), len(flatSeeds))
+	if len(cp.sites) != 4 { // two primers, each as given and reverse-complemented
+		t.Fatalf("got %d sites, want 4", len(cp.sites))
 	}
-
-	shared := false
-	for _, pattern := range cp.SeedPatterns {
-		if len(pattern.Payloads) > 1 {
-			shared = true
-			break
-		}
-	}
-	if !shared {
-		t.Fatalf("expected at least one seed pattern with multiple payloads: %+v", cp.SeedPatterns)
-	}
-
-	got := eng.SimulateCompiled("seq", []byte("TTTACGTACAAAAGGTACCTTT"), cp)
 	seen := map[string]bool{}
-	for _, product := range got {
+	for _, product := range eng.SimulateCompiled("seq", []byte("TTTACGTACAAAAGGTACCTTT"), cp) {
 		seen[product.ExperimentID] = true
 	}
-	for _, id := range []string{"p1", "p2"} {
-		if !seen[id] {
-			t.Fatalf("compiled seed-pattern payload dispatch missed experiment %q; products=%+v", id, got)
-		}
-	}
-}
-
-func TestCompilePanelStoresPrimerOrientationsInByteSlab(t *testing.T) {
-	pairs := []primer.Pair{
-		{ID: "one", Forward: "ACGTAC", Reverse: "GGTACC"},
-		{ID: "two", Forward: "TTGCAA", Reverse: "AACCGG"},
-	}
-	eng := New(Config{MaxMM: 0, TerminalWindow: 0, MinLen: 1, MaxLen: 100, SeedLen: 4})
-	cp := eng.CompilePanel(pairs)
-
-	if len(cp.fwdA) != len(pairs) || len(cp.fwdB) != len(pairs) || len(cp.rcA) != len(pairs) || len(cp.rcB) != len(pairs) {
-		t.Fatalf("orientation span lengths do not match pair count")
-	}
-
-	wantBytes := 0
-	for i, p := range pairs {
-		if got, want := string(cp.fwdASeq(i)), p.Forward; got != want {
-			t.Fatalf("fwdA[%d] = %q, want %q", i, got, want)
-		}
-		if got, want := string(cp.fwdBSeq(i)), p.Reverse; got != want {
-			t.Fatalf("fwdB[%d] = %q, want %q", i, got, want)
-		}
-		if got, want := string(cp.rcASeq(i)), string(primer.RevComp([]byte(p.Forward))); got != want {
-			t.Fatalf("rcA[%d] = %q, want %q", i, got, want)
-		}
-		if got, want := string(cp.rcBSeq(i)), string(primer.RevComp([]byte(p.Reverse))); got != want {
-			t.Fatalf("rcB[%d] = %q, want %q", i, got, want)
-		}
-		wantBytes += len(p.Forward) + len(p.Reverse) + len(p.Forward) + len(p.Reverse)
-	}
-	if got := len(cp.primerBytes); got != wantBytes {
-		t.Fatalf("primerBytes length = %d, want %d", got, wantBytes)
+	if !seen["p1"] || !seen["p2"] {
+		t.Fatalf("a pair sharing sites lost its products: %v", seen)
 	}
 }

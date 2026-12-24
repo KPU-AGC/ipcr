@@ -17,6 +17,14 @@ func parseLength(s string) (int, error) {
 	return n, err
 }
 
+// isHeaderRow recognizes column names such as "id fwd rev" or "name
+// forward_primer reverse_primer". None of these words is a valid primer.
+func isHeaderRow(f []string) bool {
+	fwd, rev := strings.ToLower(f[1]), strings.ToLower(f[2])
+	return (strings.HasPrefix(fwd, "fwd") || strings.HasPrefix(fwd, "forward")) &&
+		strings.HasPrefix(rev, "rev")
+}
+
 func LoadTSV(path string) ([]Pair, error) {
 	fh, err := os.Open(path)
 	if err != nil {
@@ -27,6 +35,7 @@ func LoadTSV(path string) ([]Pair, error) {
 	var list []Pair
 	sc := bufio.NewScanner(fh)
 	ln := 0
+	first := true
 	for sc.Scan() {
 		ln++
 		line := strings.TrimSpace(sc.Text())
@@ -38,6 +47,11 @@ func LoadTSV(path string) ([]Pair, error) {
 		if len(f) < 3 || len(f) > 5 {
 			return nil, fmt.Errorf("%s:%d bad field count", path, ln)
 		}
+		if first && isHeaderRow(f) {
+			first = false
+			continue
+		}
+		first = false
 		fwd, err := Validate(f[1])
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d forward primer: %v", path, ln, err)

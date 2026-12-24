@@ -65,15 +65,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 			}
 			return 0
 		}
-		_, _ = fmt.Fprintln(stderr, err)
-		fs.SetOutput(outw)
-		fs.Usage()
-		if err := outw.Flush(); writers.IsBrokenPipe(err) {
-			return 0
-		} else if err != nil {
-			_, _ = fmt.Fprintln(stderr, err)
-			return 3
-		}
+		clibase.PrintUsageError(stderr, fs, err)
 		return 2
 	}
 
@@ -162,7 +154,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 			NeedSites:      opts.Pretty, // only pretty mode needs per-base sites
 		},
 		RequireInner: opts.RequireInner,
-	}
+	}.Compiled()
 
 	return appcore.Run(parent, stdout, stderr, coreOpts, outer, visitor.Visit, writer)
 }

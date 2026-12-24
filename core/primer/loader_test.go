@@ -81,3 +81,16 @@ func TestLoadTSVRejectsBadLengths(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadTSVSkipsHeaderRow(t *testing.T) {
+	for _, header := range []string{"id\tfwd\trev\n", "# comment\nname\tForward_Primer\tReverse_Primer\tmin\tmax\n"} {
+		fn := filepath.Join(t.TempDir(), "p.tsv")
+		if err := os.WriteFile(fn, []byte(header+"a\tACGT\tTTGG\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadTSV(fn)
+		if err != nil || len(got) != 1 || got[0].ID != "a" {
+			t.Fatalf("header %q: got %+v, err %v", header, got, err)
+		}
+	}
+}

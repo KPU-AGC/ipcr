@@ -18,7 +18,7 @@ It finds amplicons from primer pairs under a mismatch model with a **3′ termin
 - **Streaming**: rolling chunked FASTA with safe overlap.
 - **IUPAC-aware**: primer ambiguity codes; genome `N` is a **hard mismatch** to avoid spurious hits.
 - **Pretty mode**: readable ASCII alignment blocks.
-- **Deterministic**: `--sort` gives stable order; JSON/JSONL use versioned, stable wire schemas.
+- **Deterministic**: output follows input order whatever the number of threads, and `--sort` orders by coordinate; JSON/JSONL use versioned, stable wire schemas.
 - **Good UX**: cancelable I/O (Ctrl-C → exit 130), consistent warnings (gated by `--quiet`), clear validation errors.
 - **Transparent thermo modes**: NN models, score profiles, salt/DNTp conditions, IUPAC expansion, structure, and probe terms are exposed as output metadata when enabled.
 
@@ -199,12 +199,12 @@ See [docs/THERMO_MODELS.md](./docs/THERMO_MODELS.md) for the model matrix and fa
 ## Performance & streaming
 
 - **Threads**: `--threads N` (0 = all CPUs).
-- **Chunking**: `--chunk-size N` splits records into rolling windows; **overlap** is chosen safely from `max(effective_max_product_len, primer_len-1)` so boundary hits survive. TSV per-pair `max_len` overrides are included in the effective maximum.
+- **Chunking**: records are split automatically so that one large chromosome uses every thread and is never held in memory whole. `--chunk-size N` sets the window size and `-1` turns chunking off. It splits records into rolling windows; **overlap** is chosen safely from `max(effective_max_product_len, primer_len-1)` so boundary hits survive. TSV per-pair `max_len` overrides are included in the effective maximum.
   - Chunked mode streams each FASTA record as it is read; unchunked mode emits whole records and therefore buffers each record until the next header/EOF.
-  - If `--circular`, chunking is disabled when a positive `--chunk-size` is requested.
-  - If the effective max product length is unbounded or `--chunk-size <= effective_max_product_len`, chunking auto-disables with a warning.
+  - Chunking is always off with `--circular`; a positive `--chunk-size` then gives a warning.
+  - If the effective max product length is unbounded or `--chunk-size <= effective_max_product_len`, chunking is off, with a warning if you set `--chunk-size`.
 
-- **Seeding**: primer panels are compiled once per run into a compact A/C/G/T Aho–Corasick seed automaton. Exact scans use concrete seed patterns; mismatch-tolerant scans use approximate seed neighborhoods and then re-check every candidate with the full primer/IUPAC/terminal-window verifier. Duplicate seed patterns share payloads across primer pairs/orientations. Genome `N` and other non-ACGT bytes reset the automaton; with mismatches enabled, local non-ACGT halos are verified directly so reference `N` remains a hard mismatch without creating seed false negatives. Highly degenerate seed neighborhoods that exceed the expansion cap fall back per orientation. See [Performance validation](./docs/PERFORMANCE.md) for local benchmark commands.
+- **Seeding**: primer panels are compiled once per run into a fixed-size bitmap index of A/C/G/T seed words (12 bp or shorter), so scan speed barely depends on panel size. Exact scans use concrete seed patterns; mismatch-tolerant scans use approximate seed neighborhoods and then re-check every candidate with the full primer/IUPAC/terminal-window verifier. Primers shared between pairs, including `--self` pairs, are searched once. Genome `N` and other non-ACGT bytes interrupt seed words; with mismatches enabled, local non-ACGT halos are verified directly so reference `N` remains a hard mismatch without creating seed false negatives. Highly degenerate seed neighborhoods that exceed the expansion cap fall back per orientation. See [Performance validation](./docs/PERFORMANCE.md) for local benchmark commands.
 - **Cancelable I/O**: FASTA scanners honor context; Ctrl-C exits with **130**.
 
 ---

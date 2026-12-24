@@ -181,6 +181,9 @@ func Run[T any](
 		return 3
 	}
 	if total == 0 {
+		if !o.Quiet {
+			_, _ = fmt.Fprintln(stderr, "No amplicons found.")
+		}
 		return o.NoMatchExitCode
 	}
 	return 0

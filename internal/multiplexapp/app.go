@@ -171,15 +171,7 @@ func RunContext(parent context.Context, argv []string, stdout, stderr io.Writer)
 			}
 			return 0
 		}
-		_, _ = fmt.Fprintln(stderr, err)
-		fs.SetOutput(outw)
-		fs.Usage()
-		if e := outw.Flush(); writers.IsBrokenPipe(e) {
-			return 0
-		} else if e != nil {
-			_, _ = fmt.Fprintln(stderr, e)
-			return 3
-		}
+		clibase.PrintUsageError(stderr, fs, err)
 		return 2
 	}
 

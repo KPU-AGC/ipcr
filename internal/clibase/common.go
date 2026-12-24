@@ -83,7 +83,7 @@ func Register(fs *flag.FlagSet, c *Common) *bool {
 
 	// Performance
 	fs.IntVar(&c.Threads, "threads", 0, "worker threads (0=all CPUs) [0]")
-	fs.IntVar(&c.ChunkSize, "chunk-size", 0, "split sequences into N-bp windows (0=no chunking) [0]")
+	fs.IntVar(&c.ChunkSize, "chunk-size", 0, "split sequences into N-bp windows (0=auto, -1=off) [0]")
 	fs.IntVar(&c.SeedLength, "seed-length", 12, "seed length for multi-pattern scan (0=auto) [12]")
 	fs.IntVar(&c.Threads, "t", 0, "alias of --threads")
 	fs.BoolVar(&c.Circular, "circular", false, "treat each FASTA record as circular [false]")
@@ -167,8 +167,8 @@ func ValidateSettings(c *Common) error {
 	if c.Threads < 0 {
 		return errors.New("--threads must be ≥ 0")
 	}
-	if c.ChunkSize < 0 {
-		return errors.New("--chunk-size must be ≥ 0")
+	if c.ChunkSize < -1 {
+		return errors.New("--chunk-size must be ≥ -1")
 	}
 	if c.HitCap < 0 {
 		return errors.New("--hit-cap must be ≥ 0")

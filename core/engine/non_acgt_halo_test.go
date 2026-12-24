@@ -81,8 +81,8 @@ func TestSimulateCompiledUsesNonACGTHaloForSeededOrientation(t *testing.T) {
 
 	eng := New(Config{MaxMM: 1, TerminalWindow: 0, MinLen: 1, MaxLen: 100, SeedLen: 6})
 	cp := eng.CompilePanel(pairs)
-	if !compiledHas(cp.Have, 0, 'A') {
-		t.Fatalf("expected forward primer to be seeded: %+v", cp.SeedPatterns)
+	if !cp.sites[cp.siteOf[0][siteFwdA]].seeded {
+		t.Fatal("expected forward primer to be seeded")
 	}
 
 	got := eng.SimulateCompiled("seq", seq, cp)
